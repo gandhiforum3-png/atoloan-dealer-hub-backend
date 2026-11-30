@@ -40,8 +40,8 @@ cp .env.example .env
 # 4. Start Postgres (via Docker) or point PGHOST/PGPORT at an existing instance
 docker compose up -d db
 
-# 5. Run the server (8001 — atoloan-backend owns 8000, see ../dev.sh)
-uvicorn app.main:app --reload --port 8001
+# 5. Run the server (8000 — atoloan-backend owns 8001)
+uvicorn app.main:app --reload --port 8000
 ```
 
 Visit `http://localhost:8001/hello` and `http://localhost:8001/db-check` to confirm the app and DB connection are working.

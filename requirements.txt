@@ -1,7 +1,7 @@
 # Pinned to tested versions — bump deliberately and run `pip-audit -r requirements.txt`
 fastapi==0.141.1
 uvicorn[standard]==0.52.4
-sqlalchemy==2.0.52
+sqlalchemy[asyncio]==2.0.52
 asyncpg==0.31.0
 pydantic==2.12.5
 email-validator==2.3.0
