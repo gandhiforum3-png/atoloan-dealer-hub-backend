@@ -24,6 +24,7 @@ from app.api.routers.public import router as public_router
 from app.api.routers.qr_codes import router as qr_codes_router
 from app.api.routers.rate_sheets import router as rate_sheets_router
 from app.api.routers.soft_pull import router as soft_pull_router
+from app.api.routers.zipcode import router as zipcode_router
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
@@ -87,3 +88,4 @@ app.include_router(dealer_admin_router)
 app.include_router(admin_router)
 app.include_router(admin_customers_router)
 app.include_router(billing_router)
+app.include_router(zipcode_router)
