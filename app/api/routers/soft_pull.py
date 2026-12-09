@@ -1,6 +1,6 @@
 """
 Dealer-facing soft-pull endpoint: runs a 700Credit pre-qualification and
-bank match through atoloan-backend, scoped to the authenticated dealer's
+bank match through atoloans-bank-finder, scoped to the authenticated dealer's
 own bank network.
 """
 import logging

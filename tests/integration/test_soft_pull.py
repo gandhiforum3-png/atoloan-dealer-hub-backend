@@ -1,5 +1,5 @@
 """
-POST /soft-pull — proxies to atoloan-backend's /findback, injecting the
+POST /soft-pull — proxies to atoloans-bank-finder's /findback, injecting the
 authenticated dealer's own dealer_id so bank matching is scoped correctly.
 """
 import pytest

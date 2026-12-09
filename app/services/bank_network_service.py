@@ -47,7 +47,7 @@ async def list_banks() -> list[BankOut]:
 
 async def get_dealer_bank_ids(conn: AsyncConnection, dealer_id: str) -> list[int]:
     """Bare bank_id list for a dealer's network — used by atoloan-backend's
-    /findback to restrict bank search to banks this dealer actually works
+    /findback (atoloans-bank-finder) to restrict bank search to banks this dealer actually works
     with. A dealer with no rows here (unknown dealer_id or none selected
     yet) just returns an empty list, same as any other dealer_id."""
     rows = (

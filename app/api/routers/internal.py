@@ -22,7 +22,7 @@ async def list_dealer_bank_ids(
     conn: AsyncConnection = Depends(get_conn),
 ) -> dict:
     """
-    Used by atoloan-backend's /findback to restrict bank search to the
+    Used by atoloans-bank-finder's /findback (atoloans-bank-finder) to restrict bank search to the
     dealer's mapped network when a dealer_id is supplied. An unknown
     dealer_id (or a known dealer with no banks selected yet) just returns
     an empty list rather than a 404 — the caller treats both the same way.

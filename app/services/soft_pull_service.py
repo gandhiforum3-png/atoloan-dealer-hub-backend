@@ -1,5 +1,5 @@
 """
-Client for atoloan-backend's /findback — runs a 700Credit soft-pull
+Client for atoloans-bank-finder's /findback — runs a 700Credit soft-pull
 pre-qualification and (best-effort) finds the best matching bank offer.
 """
 import logging
@@ -18,12 +18,12 @@ class SoftPullUnavailableError(Exception):
 
 
 async def run_soft_pull(payload: dict) -> tuple[int, dict]:
-    url = f"{settings.atoloan_backend_base_url.rstrip('/')}/findback"
+    url = f"{settings.bank_finder_base_url.rstrip('/')}/findback"
     try:
         async with httpx.AsyncClient(timeout=60.0) as client:
             response = await client.post(url, json=payload, headers=settings.service_headers)
     except httpx.HTTPError as exc:
-        logger.exception("atoloan-backend soft pull request failed")
+        logger.exception("bank finder soft pull request failed")
         raise SoftPullUnavailableError(str(exc)) from exc
 
     try:
