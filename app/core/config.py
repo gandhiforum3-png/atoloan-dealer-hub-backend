@@ -51,6 +51,10 @@ class Settings(BaseSettings):
     # credit-union data (GET {atoloan_backend_base_url}/credit-unions)
     atoloan_backend_base_url: str = "http://localhost:8001"
 
+    # Base URL of the atoloans-bank-finder service, which runs the 700Credit
+    # soft pull and bank match (POST {bank_finder_base_url}/findback)
+    bank_finder_base_url: str = "http://localhost:8003"
+
     model_config = SettingsConfigDict(
         # env_file is silently ignored when the file does not exist,
         # so this is safe inside containers where there is no .env file.
