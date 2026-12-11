@@ -9,7 +9,7 @@ from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from app.core.config import get_settings
-from app.core.dependencies import get_conn, get_current_user
+from app.core.dependencies import get_conn, get_current_user, session_revocations
 from app.models.auth import ChangePasswordRequest, DealerUserOut, LoginRequest
 from app.models.dealer_user_table import dealer_user_table
 from app.services.auth_service import check_dealer_credentials, create_access_token, hash_password, verify_password
@@ -55,6 +55,8 @@ async def login(
 async def change_password(
     payload: ChangePasswordRequest,
     response: Response,
+    # First: ends the dealer's Hydra sessions only after the new password is committed
+    revoke: list[str] = Depends(session_revocations),
     current_user: DealerUserOut = Depends(get_current_user),
     conn: AsyncConnection = Depends(get_conn),
 ) -> DealerUserOut:
@@ -72,7 +74,9 @@ async def change_password(
         .where(dealer_user_table.c.dealer_id == current_user.dealer_id)
         .values(password_hash=new_hash, must_change_password=False)
     )
-    # The old session is now revoked (password version changed) — issue a fresh one
+    # The old session is now revoked (password version changed) — issue a fresh one.
+    # Gateway sign-ins (Hydra) end everywhere, this browser too: it signs in again
+    revoke.append(current_user.dealer_id)
     _set_session_cookie(response, create_access_token(current_user.dealer_id, new_hash))
     return current_user.model_copy(update={"must_change_password": False})
 

@@ -15,6 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 
 from app.core.config import get_settings
 from app.db import get_engine
+from app.services.auth_client import end_dealer_sessions
 from app.models.auth import DealerUserOut
 from app.models.dealer_user_table import dealer_user_table
 from app.services.auth_service import decode_access_token, password_version
@@ -59,6 +60,17 @@ async def _dealer_from_gateway(request: Request) -> str | None:
     return principal.dealer_id
 
 _ALLOWED_WHILE_PASSWORD_CHANGE_REQUIRED = {"/auth/me", "/auth/change-password", "/auth/logout"}
+
+
+async def session_revocations() -> AsyncGenerator[list[str], None]:
+    """Dealers whose Hydra sessions end once this request has succeeded: append a
+    dealer_id. List it as the route's FIRST dependency, so it is entered before
+    get_conn and exits after get_conn has committed. An error anywhere in the request
+    (rolled back) never gets here, so nothing is revoked for a change that wasn't saved."""
+    pending: list[str] = []
+    yield pending
+    for dealer_id in dict.fromkeys(pending):
+        await end_dealer_sessions(dealer_id)
 
 
 async def get_conn() -> AsyncGenerator[AsyncConnection, None]:

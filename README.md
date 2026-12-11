@@ -83,6 +83,13 @@ Admins are dealer accounts with `is_admin = true`. In the portal they get an
 
 Every admin action is written to the `admin_audit_log` table (actor, action, target).
 
+A password change, a reset, or a deactivation also ends every gateway sign-in of that dealer
+(their Hydra sessions), through atoloans-auth (`AUTH_SERVICE_URL`, `TOKEN_TO_AUTH`). It runs
+only after the change is committed. If atoloans-auth can't be reached, the change still
+stands and the failure is logged as an error: a deactivated dealer is refused anyway (the row
+is re-read every request), but a changed password leaves other browsers signed in until
+their sessions expire (up to 12 hours). The dealer's own browser is signed out too.
+
 Create the first admin from the CLI; after that, admins can promote others in the portal:
 
 ```bash
