@@ -21,7 +21,7 @@ async def run_soft_pull(payload: dict) -> tuple[int, dict]:
     url = f"{settings.bank_finder_base_url.rstrip('/')}/findback"
     try:
         async with httpx.AsyncClient(timeout=60.0) as client:
-            response = await client.post(url, json=payload, headers=settings.service_headers)
+            response = await client.post(url, json=payload, headers=settings.bank_finder_headers)
     except httpx.HTTPError as exc:
         logger.exception("bank finder soft pull request failed")
         raise SoftPullUnavailableError(str(exc)) from exc
@@ -40,7 +40,7 @@ async def get_credit_report_link(application_id: int, dealer_id: str) -> tuple[i
     url = f"{settings.bank_finder_base_url.rstrip('/')}/applications/{application_id}/credit-report"
     try:
         async with httpx.AsyncClient(timeout=30.0) as client:
-            response = await client.get(url, params={"dealer_id": dealer_id}, headers=settings.service_headers)
+            response = await client.get(url, params={"dealer_id": dealer_id}, headers=settings.bank_finder_headers)
     except httpx.HTTPError as exc:
         logger.exception("bank finder credit report request failed")
         raise SoftPullUnavailableError(str(exc)) from exc

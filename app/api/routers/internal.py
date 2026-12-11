@@ -1,6 +1,6 @@
 """
-Server-to-server endpoints for other atoloan services. Callers must send the
-shared X-Service-Token; no dealer login.
+Server-to-server endpoints for other atoloan services. Callers must send their
+own X-Service-Token (app/core/security.py); no dealer login.
 """
 import logging
 

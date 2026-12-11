@@ -1,5 +1,5 @@
 """
-Authenticated calls to atoloan-backend (sends the shared X-Service-Token).
+Authenticated calls to atoloan-backend (sends dealer-hub's own X-Service-Token for it).
 """
 import logging
 
@@ -24,7 +24,7 @@ async def backend_request(method: str, path: str, *, timeout: float = 15.0, **kw
     url = f"{settings.atoloan_backend_base_url.rstrip('/')}{path}"
     try:
         async with httpx.AsyncClient(timeout=timeout) as client:
-            response = await client.request(method, url, headers=settings.service_headers, **kwargs)
+            response = await client.request(method, url, headers=settings.backend_headers, **kwargs)
     except httpx.HTTPError as exc:
         logger.exception("atoloan-backend %s %s failed", method, path)
         raise BackendUnavailableError(str(exc)) from exc
