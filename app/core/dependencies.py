@@ -5,7 +5,10 @@ from typing import AsyncGenerator
 
 import hmac
 
+import logging
+
 import jwt
+from atoloans_auth_client import AuthError, AuthUnavailable, TokenVerifier
 from fastapi import Depends, HTTPException, Request
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncConnection
@@ -17,6 +20,43 @@ from app.models.dealer_user_table import dealer_user_table
 from app.services.auth_service import decode_access_token, password_version
 
 settings = get_settings()
+logger = logging.getLogger(__name__)
+_MODES = ("cookie", "both", "token")
+_verifier: TokenVerifier | None = None
+
+
+def token_verifier() -> TokenVerifier:
+    global _verifier
+    if _verifier is None:
+        if not settings.auth_issuer:
+            raise RuntimeError("AUTH_ISSUER must be set when AUTH_MODE is both or token")
+        _verifier = TokenVerifier(issuer=settings.auth_issuer, audience=settings.auth_audience)
+    return _verifier
+
+
+def _gateway_token(request: Request) -> str | None:
+    scheme, _, credentials = (request.headers.get("authorization") or "").partition(" ")
+    if scheme.lower() == "bearer" and credentials.strip():
+        return credentials.strip()
+    return (request.headers.get("x-auth-request-access-token") or "").strip() or None
+
+
+async def _dealer_from_gateway(request: Request) -> str | None:
+    """The dealer_id from a valid dealer gateway token, None if there's no token;
+    401 for a bad one (never rescued by a cookie), 503 if the keys are unreachable."""
+    access_token = _gateway_token(request)
+    if not access_token:
+        return None
+    try:
+        principal = await token_verifier().verify(access_token)
+    except AuthError as exc:
+        logger.info("gateway token refused: %s", exc.reason)
+        raise HTTPException(status_code=401, detail="invalid or expired session") from exc
+    except AuthUnavailable as exc:
+        raise HTTPException(status_code=503, detail="sign-in check unavailable") from exc
+    if principal.typ != "dealer" or not principal.dealer_id or principal.dealer_id != principal.sub:
+        raise HTTPException(status_code=401, detail="invalid or expired session")
+    return principal.dealer_id
 
 _ALLOWED_WHILE_PASSWORD_CHANGE_REQUIRED = {"/auth/me", "/auth/change-password", "/auth/logout"}
 
@@ -31,17 +71,22 @@ async def get_current_user(
     request: Request,
     conn: AsyncConnection = Depends(get_conn),
 ) -> DealerUserOut:
-    """Resolve the signed-in dealer user from the session cookie."""
-    token = request.cookies.get(settings.auth_cookie_name)
-    if not token:
-        raise HTTPException(status_code=401, detail="not authenticated")
-
-    try:
-        payload = decode_access_token(token)
-        dealer_id = payload["sub"]
-        token_pwv = payload["pwv"]
-    except (jwt.InvalidTokenError, KeyError) as exc:
-        raise HTTPException(status_code=401, detail="invalid or expired session") from exc
+    """Resolve the signed-in dealer user: the gateway's access token and/or the
+    session cookie, per AUTH_MODE (config.py). The row is re-read every request."""
+    if settings.auth_mode not in _MODES:
+        raise RuntimeError(f"AUTH_MODE must be one of {_MODES}")
+    dealer_id = await _dealer_from_gateway(request) if settings.auth_mode in ("both", "token") else None
+    token_pwv = None  # gateway tokens: Hydra's session is the credential (no password version in it)
+    if dealer_id is None:
+        token = request.cookies.get(settings.auth_cookie_name) if settings.auth_mode != "token" else None
+        if not token:
+            raise HTTPException(status_code=401, detail="not authenticated")
+        try:
+            payload = decode_access_token(token)
+            dealer_id = payload["sub"]
+            token_pwv = payload["pwv"]
+        except (jwt.InvalidTokenError, KeyError) as exc:
+            raise HTTPException(status_code=401, detail="invalid or expired session") from exc
 
     row = (
         await conn.execute(
@@ -62,7 +107,7 @@ async def get_current_user(
     if (
         row is None
         or not row["is_active"]
-        or not hmac.compare_digest(password_version(row["password_hash"]), token_pwv)
+        or (token_pwv is not None and not hmac.compare_digest(password_version(row["password_hash"]), token_pwv))
     ):
         raise HTTPException(status_code=401, detail="invalid or expired session")
 

@@ -56,6 +56,14 @@ class Settings(BaseSettings):
     # Swagger UI / OpenAPI schema — on for local dev only
     enable_docs: bool = False
 
+    # Dealer sign-in via the gateway (auth plan step 3). AUTH_MODE: cookie (default:
+    # this service's dealerhub_session JWT) | both (the gateway's access token when
+    # present, else the cookie) | token. Tokens are checked with atoloans-auth-client
+    # against AUTH_ISSUER (Hydra) and must be for AUTH_AUDIENCE with typ "dealer".
+    auth_mode: str = "cookie"
+    auth_issuer: str = ""
+    auth_audience: str = "atoloans-dealer-api"
+
     # Base URL of the dealer-ui frontend, used to build the public
     # scan-landing link encoded in QR codes: {frontend_public_base_url}/d/{dealer_id}
     frontend_public_base_url: str = "http://localhost:5173"
