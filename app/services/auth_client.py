@@ -24,7 +24,7 @@ async def end_dealer_sessions(dealer_id: str) -> bool:
     dealer is refused at once). A failure is logged as an error for someone to act on."""
     settings = get_settings()
     if not settings.auth_service_url:
-        # Local / cookie mode: no Hydra sessions to end
+        # Local development without atoloans-auth: no Hydra sessions to end
         logger.debug("AUTH_SERVICE_URL unset: not ending Hydra sessions of dealer %s", dealer_id)
         return False
     if not settings.token_to_auth:

@@ -46,6 +46,23 @@ uvicorn app.main:app --reload --port 8000
 
 Visit `http://localhost:8001/hello` and `http://localhost:8001/db-check` to confirm the app and DB connection are working.
 
+## Signing in
+
+Dealers sign in at atoloans-auth (Hydra) through the gateway, oauth2-proxy on
+`dealer-api.<domain>`. On every request the gateway sends the dealer's access token
+(`X-Auth-Request-Access-Token`); dealer-hub checks it against `AUTH_ISSUER` and reads the
+dealer's row each time. This service has no sign-in or sign-out routes of its own:
+- `GET /auth/me`: the signed-in dealer;
+- `POST /auth/change-password`: also ends all of the dealer's sign-ins;
+- `/internal/auth/*`: atoloans-auth checks a dealer's password here (`TOKEN_FROM_AUTH`).
+
+Locally, either:
+- run the stack from atoloans-auth's README (Hydra, atoloans-auth and the dealer
+  oauth2-proxy on :4181), and send its access token as `Authorization: Bearer <token>`;
+- or point the dealer UI's `VITE_API_URL` at a deployed `dealer-api`.
+
+Create a dealer with `python -m scripts.create_dealer_user`.
+
 ## Running Tests
 
 ```bash

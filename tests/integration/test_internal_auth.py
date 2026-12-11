@@ -83,9 +83,3 @@ async def test_only_atoloans_auth_may_call(client, logged_in_dealer, headers):
 async def test_password_over_bcrypts_limit_is_a_422(client):
     resp = await client.post("/internal/auth/dealer-login", headers=AUTH, json={"email": "a@example.com", "password": "x" * 73})
     assert resp.status_code == 422
-
-
-async def test_old_login_route_still_works(client, logged_in_dealer):
-    """The dealer UI's own login keeps working until the switch-over (step 3)."""
-    resp = await client.post("/auth/login", json={"email": logged_in_dealer["email"], "password": logged_in_dealer["password"]})
-    assert resp.status_code == 200 and resp.json()["dealer_id"] == logged_in_dealer["dealer_id"]

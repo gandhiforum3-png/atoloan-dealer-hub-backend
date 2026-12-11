@@ -1,15 +1,14 @@
 import os
 import uuid
 
-# Must be set before app.* is imported — Settings refuses a missing/weak secret.
-os.environ.setdefault("JWT_SECRET_KEY", "test-only-jwt-secret-0123456789abcdefghij")
+# Must be set before app.* is imported
+os.environ["AUTH_ISSUER"] = "https://auth.atoloans.test"
 os.environ["SERVICE_TOKEN"] = "test-service-token"  # override any exported .env value
 # Per-caller tokens off unless a test sets them, whatever a local .env holds
 for _name in ("TOKEN_TO_BACKEND", "TOKEN_TO_BANK_FINDER", "TOKEN_FROM_BANK_FINDER", "TOKEN_FROM_AUTH",
               "TOKEN_TO_AUTH", "AUTH_SERVICE_URL"):
     os.environ[_name] = ""
 os.environ["ACCEPT_SHARED_SERVICE_TOKEN"] = "true"
-os.environ.setdefault("AUTH_COOKIE_SECURE", "false")  # httpx test client talks plain http
 
 import pytest
 from httpx import AsyncClient, ASGITransport
@@ -22,6 +21,8 @@ from app.db import get_engine
 from app.main import app
 from app.models.dealer_user_table import dealer_user_table, next_dealer_id
 from app.services.auth_service import hash_password
+import app.core.dependencies as deps
+from tests.tokens import dealer_token, gateway_headers, verifier
 
 
 async def _migrate_test_db() -> None:
@@ -33,6 +34,13 @@ async def _migrate_test_db() -> None:
 
 
 asyncio.run(_migrate_test_db())
+
+
+@pytest.fixture(autouse=True)
+def _gateway_keys(monkeypatch):
+    """Gateway tokens are checked against the tests' own signing key."""
+    test_verifier = verifier()
+    monkeypatch.setattr(deps, "token_verifier", lambda: test_verifier)
 
 
 @pytest.fixture
@@ -59,8 +67,8 @@ async def logged_in_dealer(client):
             )
         )
 
-    login_response = await client.post("/auth/login", json={"email": email, "password": password})
-    assert login_response.status_code == 200
+    # Signed in through the gateway: every request carries the dealer's access token
+    client.headers.update(gateway_headers(dealer_token(dealer_id)))
 
     yield {"dealer_id": dealer_id, "email": email, "password": password}
 
