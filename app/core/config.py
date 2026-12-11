@@ -9,7 +9,6 @@ Secret loading priority (highest -> lowest):
 from functools import lru_cache
 from pathlib import Path
 
-from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 _ENV_FILE = Path(__file__).resolve().parents[2] / ".env"
@@ -26,15 +25,6 @@ class Settings(BaseSettings):
 
     # CORS allowed origins (comma-separated)
     cors_origins: str = "http://localhost:5173,http://localhost:5174"
-
-    # Auth — JWT_SECRET_KEY has no default: the app refuses to start without
-    # a real one (generate with `python -c "import secrets; print(secrets.token_urlsafe(48))"`)
-    jwt_secret_key: str = ""
-    jwt_algorithm: str = "HS256"
-    jwt_expires_minutes: int = 60 * 12  # 12h
-    auth_cookie_name: str = "dealerhub_session"
-    # Secure by default; set AUTH_COOKIE_SECURE=false only for local http dev
-    auth_cookie_secure: bool = True
 
     # Service-to-service tokens, one per caller-to-target pair (app/core/security.py),
     # each the same value on both ends (atoloan/<env>/<caller>-to-<target>):
@@ -61,11 +51,10 @@ class Settings(BaseSettings):
     # Swagger UI / OpenAPI schema — on for local dev only
     enable_docs: bool = False
 
-    # Dealer sign-in via the gateway (auth plan step 3). AUTH_MODE: cookie (default:
-    # this service's dealerhub_session JWT) | both (the gateway's access token when
-    # present, else the cookie) | token. Tokens are checked with atoloans-auth-client
-    # against AUTH_ISSUER (Hydra) and must be for AUTH_AUDIENCE with typ "dealer".
-    auth_mode: str = "cookie"
+    # Dealers sign in at atoloans-auth through the gateway (oauth2-proxy), which sends
+    # their access token with every request. Checked with atoloans-auth-client against
+    # AUTH_ISSUER (Hydra's issuer, required) and must be for AUTH_AUDIENCE with typ "dealer".
+    # Old JWT_* / AUTH_COOKIE_* / AUTH_MODE variables are ignored if still set.
     auth_issuer: str = ""
     auth_audience: str = "atoloans-dealer-api"
 
@@ -89,13 +78,6 @@ class Settings(BaseSettings):
         case_sensitive=False,
         extra="ignore",
     )
-
-    @field_validator("jwt_secret_key")
-    @classmethod
-    def _strong_jwt_secret(cls, value: str) -> str:
-        if len(value) < 32 or value == "dev-secret-change-me":
-            raise ValueError("JWT_SECRET_KEY must be set to a random value of at least 32 characters")
-        return value
 
     @property
     def inbound_service_tokens(self) -> dict[str, str]:

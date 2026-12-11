@@ -66,10 +66,10 @@ _UNSAFE_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
 
 @app.middleware("http")
 async def reject_cross_origin_writes(request: Request, call_next):
-    """CSRF guard for the cookie session. Browsers always send Origin on
-    cross-origin writes — including "simple" text/plain or form posts that skip
-    the CORS preflight and that SameSite=Lax still allows from sibling
-    subdomains. Non-browser clients send no Origin and are unaffected."""
+    """CSRF guard behind the gateway, whose session cookie rides on every browser
+    request to this host. Browsers always send Origin on cross-origin writes —
+    including "simple" text/plain or form posts that skip the CORS preflight.
+    Non-browser clients send no Origin and are unaffected."""
     origin = request.headers.get("origin")
     if request.method in _UNSAFE_METHODS and origin is not None and origin not in settings.cors_origins_list:
         return JSONResponse({"detail": "cross-origin request blocked"}, status_code=403)

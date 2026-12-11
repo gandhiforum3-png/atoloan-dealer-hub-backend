@@ -1,0 +1,40 @@
+"""
+Gateway access tokens for tests: signed with a local ES256 key, checked by a real
+TokenVerifier whose JWKS comes from that key (no network).
+"""
+import json
+import time
+import uuid
+
+import httpx
+import jwt
+from atoloans_auth_client import TokenVerifier
+from cryptography.hazmat.primitives.asymmetric import ec
+
+ISSUER = "https://auth.atoloans.test"
+KEY = ec.generate_private_key(ec.SECP256R1())
+
+
+def jwks_transport(state: dict | None = None) -> httpx.MockTransport:
+    def handler(request):
+        if state is not None and state.get("down"):
+            return httpx.Response(503)
+        jwk = json.loads(jwt.algorithms.ECAlgorithm.to_jwk(KEY.public_key()))
+        return httpx.Response(200, json={"keys": [{**jwk, "kid": "k1", "alg": "ES256", "use": "sig"}]})
+    return httpx.MockTransport(handler)
+
+
+def verifier(state: dict | None = None) -> TokenVerifier:
+    return TokenVerifier(issuer=ISSUER, audience="atoloans-dealer-api", transport=jwks_transport(state))
+
+
+def dealer_token(dealer_id, typ="dealer", aud="atoloans-dealer-api", key=KEY, claim_dealer_id=None) -> str:
+    now = int(time.time())
+    return jwt.encode({"iss": ISSUER, "aud": [aud], "sub": dealer_id, "client_id": "dealer-web", "iat": now, "exp": now + 300,
+                       "jti": uuid.uuid4().hex, "typ": typ, "dealer_id": claim_dealer_id or dealer_id, "roles": ["dealer"]},
+                      key, algorithm="ES256", headers={"kid": "k1"})
+
+
+def gateway_headers(token: str) -> dict[str, str]:
+    """What the gateway adds to a signed-in dealer's request."""
+    return {"X-Auth-Request-Access-Token": token}

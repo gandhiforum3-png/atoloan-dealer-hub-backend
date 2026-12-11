@@ -1,21 +1,14 @@
 """
-Password hashing, the dealer credential check, and JWT session-token helpers.
+Password hashing and the dealer credential check (atoloans-auth signs dealers in
+through /internal/auth/dealer-login).
 """
-import hashlib
-from datetime import datetime, timedelta, timezone
-from typing import Any
-
 import bcrypt
-import jwt
 from fastapi.concurrency import run_in_threadpool
 from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from app.core.config import get_settings
 from app.core.security import login_throttle
 from app.models.dealer_user_table import dealer_user_table
-
-settings = get_settings()
 
 # Profile fields a signed-in dealer is described by (never the hash or is_active)
 DEALER_FIELDS = ("dealer_id", "email", "name", "dealership_name", "is_admin", "must_change_password")
@@ -70,29 +63,3 @@ async def active_dealer(conn: AsyncConnection, dealer_id: str) -> dict | None:
         )
     ).mappings().first()
     return dict(row) if row else None
-
-
-def password_version(password_hash: str) -> str:
-    """Short fingerprint of the stored hash. Changes whenever the password does,
-    so every session issued before a password change/reset stops validating."""
-    return hashlib.sha256(password_hash.encode("utf-8")).hexdigest()[:16]
-
-
-def create_access_token(dealer_id: str, password_hash: str) -> str:
-    now = datetime.now(timezone.utc)
-    payload = {
-        "sub": dealer_id,
-        "pwv": password_version(password_hash),
-        "iat": now,
-        "exp": now + timedelta(minutes=settings.jwt_expires_minutes),
-    }
-    return jwt.encode(payload, settings.jwt_secret_key, algorithm=settings.jwt_algorithm)
-
-
-def decode_access_token(token: str) -> dict[str, Any]:
-    return jwt.decode(
-        token,
-        settings.jwt_secret_key,
-        algorithms=[settings.jwt_algorithm],
-        options={"require": ["sub", "exp", "pwv"]},
-    )

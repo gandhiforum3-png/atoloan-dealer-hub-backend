@@ -1,13 +1,9 @@
 """
 Shared FastAPI dependency injections.
 """
+import logging
 from typing import AsyncGenerator
 
-import hmac
-
-import logging
-
-import jwt
 from atoloans_auth_client import AuthError, AuthUnavailable, TokenVerifier
 from fastapi import Depends, HTTPException, Request
 from sqlalchemy import select
@@ -18,11 +14,9 @@ from app.db import get_engine
 from app.services.auth_client import end_dealer_sessions
 from app.models.auth import DealerUserOut
 from app.models.dealer_user_table import dealer_user_table
-from app.services.auth_service import decode_access_token, password_version
 
 settings = get_settings()
 logger = logging.getLogger(__name__)
-_MODES = ("cookie", "both", "token")
 _verifier: TokenVerifier | None = None
 
 
@@ -30,7 +24,7 @@ def token_verifier() -> TokenVerifier:
     global _verifier
     if _verifier is None:
         if not settings.auth_issuer:
-            raise RuntimeError("AUTH_ISSUER must be set when AUTH_MODE is both or token")
+            raise RuntimeError("AUTH_ISSUER must be set: dealers sign in through the gateway")
         _verifier = TokenVerifier(issuer=settings.auth_issuer, audience=settings.auth_audience)
     return _verifier
 
@@ -42,12 +36,12 @@ def _gateway_token(request: Request) -> str | None:
     return (request.headers.get("x-auth-request-access-token") or "").strip() or None
 
 
-async def _dealer_from_gateway(request: Request) -> str | None:
-    """The dealer_id from a valid dealer gateway token, None if there's no token;
-    401 for a bad one (never rescued by a cookie), 503 if the keys are unreachable."""
+async def _dealer_from_gateway(request: Request) -> str:
+    """The dealer_id from a valid dealer gateway token; 401 without one or for a bad
+    one, 503 if the signing keys are unreachable."""
     access_token = _gateway_token(request)
     if not access_token:
-        return None
+        raise HTTPException(status_code=401, detail="not authenticated")
     try:
         principal = await token_verifier().verify(access_token)
     except AuthError as exc:
@@ -59,7 +53,7 @@ async def _dealer_from_gateway(request: Request) -> str | None:
         raise HTTPException(status_code=401, detail="invalid or expired session")
     return principal.dealer_id
 
-_ALLOWED_WHILE_PASSWORD_CHANGE_REQUIRED = {"/auth/me", "/auth/change-password", "/auth/logout"}
+_ALLOWED_WHILE_PASSWORD_CHANGE_REQUIRED = {"/auth/me", "/auth/change-password"}
 
 
 async def session_revocations() -> AsyncGenerator[list[str], None]:
@@ -83,22 +77,10 @@ async def get_current_user(
     request: Request,
     conn: AsyncConnection = Depends(get_conn),
 ) -> DealerUserOut:
-    """Resolve the signed-in dealer user: the gateway's access token and/or the
-    session cookie, per AUTH_MODE (config.py). The row is re-read every request."""
-    if settings.auth_mode not in _MODES:
-        raise RuntimeError(f"AUTH_MODE must be one of {_MODES}")
-    dealer_id = await _dealer_from_gateway(request) if settings.auth_mode in ("both", "token") else None
-    token_pwv = None  # gateway tokens: Hydra's session is the credential (no password version in it)
-    if dealer_id is None:
-        token = request.cookies.get(settings.auth_cookie_name) if settings.auth_mode != "token" else None
-        if not token:
-            raise HTTPException(status_code=401, detail="not authenticated")
-        try:
-            payload = decode_access_token(token)
-            dealer_id = payload["sub"]
-            token_pwv = payload["pwv"]
-        except (jwt.InvalidTokenError, KeyError) as exc:
-            raise HTTPException(status_code=401, detail="invalid or expired session") from exc
+    """Resolve the signed-in dealer from the gateway's access token. The row is re-read
+    every request. A password change, reset or deactivation also ends the dealer's
+    Hydra sessions (session_revocations), so no new tokens are issued afterwards."""
+    dealer_id = await _dealer_from_gateway(request)
 
     row = (
         await conn.execute(
@@ -107,7 +89,6 @@ async def get_current_user(
                 dealer_user_table.c.email,
                 dealer_user_table.c.name,
                 dealer_user_table.c.dealership_name,
-                dealer_user_table.c.password_hash,
                 dealer_user_table.c.is_admin,
                 dealer_user_table.c.is_active,
                 dealer_user_table.c.must_change_password,
@@ -115,19 +96,15 @@ async def get_current_user(
         )
     ).mappings().first()
 
-    # Unknown, deactivated, or token minted before the latest password change → revoked.
-    if (
-        row is None
-        or not row["is_active"]
-        or (token_pwv is not None and not hmac.compare_digest(password_version(row["password_hash"]), token_pwv))
-    ):
+    # Unknown or deactivated
+    if row is None or not row["is_active"]:
         raise HTTPException(status_code=401, detail="invalid or expired session")
 
     # A temporary (admin-issued) password only unlocks changing it.
     if row["must_change_password"] and request.url.path not in _ALLOWED_WHILE_PASSWORD_CHANGE_REQUIRED:
         raise HTTPException(status_code=403, detail="password change required")
 
-    return DealerUserOut(**{k: v for k, v in row.items() if k not in ("password_hash", "is_active")})
+    return DealerUserOut(**{k: v for k, v in row.items() if k != "is_active"})
 
 
 async def require_admin(current_user: DealerUserOut = Depends(get_current_user)) -> DealerUserOut:

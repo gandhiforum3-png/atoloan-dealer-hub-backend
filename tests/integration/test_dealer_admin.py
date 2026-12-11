@@ -7,6 +7,7 @@ from sqlalchemy import select, update
 
 from app.db import get_engine
 from app.models.dealer_user_table import admin_audit_table, dealer_user_table
+from tests.tokens import dealer_token, gateway_headers
 
 
 async def _set(dealer_id: str, **values) -> None:
@@ -30,15 +31,9 @@ async def test_admin_flag_is_read_from_db_each_request(client, logged_in_dealer)
 
 
 @pytest.mark.asyncio
-async def test_deactivated_dealer_is_signed_out_and_cannot_log_in(client, logged_in_dealer):
+async def test_deactivated_dealer_is_signed_out(client, logged_in_dealer):
     await _set(logged_in_dealer["dealer_id"], is_active=False)
     assert (await client.get("/auth/me")).status_code == 401
-
-    response = await client.post(
-        "/auth/login", json={"email": logged_in_dealer["email"], "password": logged_in_dealer["password"]}
-    )
-    assert response.status_code == 401
-    assert response.json()["detail"] == "invalid email or password"
 
 
 @pytest.mark.asyncio
@@ -57,11 +52,11 @@ async def test_reset_forces_password_change_and_is_audited(client, logged_in_dea
         reset = await client.post(f"/admin/dealers/{target_id}/reset-password")
         temp = reset.json()["temporary_password"]
 
-        # The dealer signs in with the temporary password: only /auth/* works until it's changed
-        await client.post("/auth/logout")
-        client.cookies.clear()
-        login = await client.post("/auth/login", json={"email": "target-dealer@example.com", "password": temp})
-        assert login.json()["must_change_password"] is True
+        # The dealer signs in (atoloans-auth checks the temporary password): only /auth/*
+        # works until it's changed
+        client.headers.update(gateway_headers(dealer_token(target_id)))
+        me = await client.get("/auth/me")
+        assert me.json()["must_change_password"] is True
         assert (await client.get("/banks/network")).status_code == 403
 
         changed = await client.post(
@@ -94,8 +89,10 @@ async def test_admin_cannot_deactivate_self(client, logged_in_dealer):
 
 
 @pytest.mark.asyncio
-async def test_password_over_72_bytes_is_422_not_500(client):
-    response = await client.post("/auth/login", json={"email": "a@example.com", "password": "x" * 100})
+async def test_password_over_72_bytes_is_422_not_500(client, logged_in_dealer):
+    response = await client.post(
+        "/auth/change-password", json={"current_password": "x" * 100, "new_password": "a-new-long-password"}
+    )
     assert response.status_code == 422
 
 
