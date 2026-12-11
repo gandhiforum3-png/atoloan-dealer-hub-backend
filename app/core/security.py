@@ -51,6 +51,20 @@ def log_service_call(caller: str, request: Request) -> None:
         logger.info("service call from %s: %s %s", caller, request.method, request.url.path)
 
 
+def require_caller(*allowed: str):
+    """Route dependency for routes only some services may call. The shared
+    SERVICE_TOKEN never qualifies: it can't say which service is calling."""
+
+    def dependency(request: Request, x_service_token: str = Header(default="")) -> str:
+        caller = service_caller(x_service_token)
+        if caller is None or caller == SHARED_TOKEN or caller not in allowed:
+            raise HTTPException(status_code=401, detail="not authorized")
+        log_service_call(caller, request)
+        return caller
+
+    return dependency
+
+
 def require_service_token(request: Request, x_service_token: str = Header(default="")) -> str:
     """Route dependency: 401 unless a known service sent the call; returns its name."""
     caller = service_caller(x_service_token)

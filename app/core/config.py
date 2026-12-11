@@ -44,6 +44,9 @@ class Settings(BaseSettings):
     token_to_backend: str = ""
     token_to_bank_finder: str = ""
     token_from_bank_finder: str = ""
+    # TOKEN_FROM_AUTH (atoloans-auth-to-dealer-hub): atoloans-auth checking a dealer's
+    # password at sign-in (/internal/auth). Only that caller may use those routes.
+    token_from_auth: str = ""
     # Old shared secret, from before per-caller tokens: sent where a target's own
     # token is unset, and accepted (with a warning) while ACCEPT_SHARED_SERVICE_TOKEN
     # is true. Turn that off, then delete SERVICE_TOKEN, once the warnings stop.
@@ -84,7 +87,7 @@ class Settings(BaseSettings):
     @property
     def inbound_service_tokens(self) -> dict[str, str]:
         """Caller name -> the token it sends here."""
-        return {"bank-finder": self.token_from_bank_finder}
+        return {"bank-finder": self.token_from_bank_finder, "auth": self.token_from_auth}
 
     @property
     def backend_headers(self) -> dict[str, str]:

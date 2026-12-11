@@ -5,7 +5,7 @@ import uuid
 os.environ.setdefault("JWT_SECRET_KEY", "test-only-jwt-secret-0123456789abcdefghij")
 os.environ["SERVICE_TOKEN"] = "test-service-token"  # override any exported .env value
 # Per-caller tokens off unless a test sets them, whatever a local .env holds
-for _name in ("TOKEN_TO_BACKEND", "TOKEN_TO_BANK_FINDER", "TOKEN_FROM_BANK_FINDER"):
+for _name in ("TOKEN_TO_BACKEND", "TOKEN_TO_BANK_FINDER", "TOKEN_FROM_BANK_FINDER", "TOKEN_FROM_AUTH"):
     os.environ[_name] = ""
 os.environ["ACCEPT_SHARED_SERVICE_TOKEN"] = "true"
 os.environ.setdefault("AUTH_COOKIE_SECURE", "false")  # httpx test client talks plain http
