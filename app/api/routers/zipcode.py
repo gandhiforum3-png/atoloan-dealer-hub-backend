@@ -43,7 +43,8 @@ async def validate_zipcode(
         raise HTTPException(status_code=400, detail="zipcode must be 5 digits")
 
     try:
-        data = await backend_request("POST", "/validate-zipcode", json={"zipcode": zipcode})
+        # A public atoloan-backend route: no token
+        data = await backend_request("POST", "/validate-zipcode", scopes=(), json={"zipcode": zipcode})
     except BackendUnavailableError as exc:
         raise HTTPException(status_code=502, detail="ZIP code lookup is currently unavailable") from exc
 

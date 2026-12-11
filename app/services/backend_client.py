@@ -1,11 +1,15 @@
 """
-Authenticated calls to atoloan-backend (sends dealer-hub's own X-Service-Token for it).
+Calls to atoloan-backend: dealer-hub's service token (audience atoloans-api) with only the
+scopes the call needs, plus the signed-in dealer's own token (X-Dealer-Access-Token), so
+atoloan-backend takes the dealer and their roles from a signed token. `scopes=()` = a
+public route (no token at all).
 """
 import logging
 
 import httpx
 
 from app.core.config import get_settings
+from app.core.service_tokens import BACKEND, ServiceAuthError, service_headers
 
 logger = logging.getLogger(__name__)
 
@@ -20,11 +24,14 @@ class BackendNotFoundError(Exception):
     pass
 
 
-async def backend_request(method: str, path: str, *, timeout: float = 15.0, **kwargs) -> dict:
+async def backend_request(method: str, path: str, *, scopes: tuple[str, ...], timeout: float = 15.0, **kwargs) -> dict:
     url = f"{settings.atoloan_backend_base_url.rstrip('/')}{path}"
     try:
+        headers = await service_headers(BACKEND, scopes, for_dealer=True) if scopes else {}
         async with httpx.AsyncClient(timeout=timeout) as client:
-            response = await client.request(method, url, headers=settings.backend_headers, **kwargs)
+            response = await client.request(method, url, headers=headers, **kwargs)
+    except ServiceAuthError as exc:
+        raise BackendUnavailableError(str(exc)) from exc
     except httpx.HTTPError as exc:
         logger.exception("atoloan-backend %s %s failed", method, path)
         raise BackendUnavailableError(str(exc)) from exc

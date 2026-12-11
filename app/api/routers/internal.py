@@ -1,6 +1,7 @@
 """
-Server-to-server endpoints for other atoloan services. Callers must send their
-own X-Service-Token (app/core/security.py); no dealer login.
+Server-to-server endpoints for other atoloan services: a Hydra service token
+(app/core/service_tokens.py), never a dealer's. Today: bank-finder reading a
+dealer's bank network (scope banknetwork:read).
 """
 import logging
 
@@ -8,12 +9,13 @@ from fastapi import APIRouter, Depends
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from app.core.dependencies import get_conn
-from app.core.security import require_service_token
+from app.core.service_tokens import require_service
 from app.services.bank_network_service import get_dealer_bank_ids
 
 logger = logging.getLogger(__name__)
 
-router = APIRouter(prefix="/internal", tags=["internal"], dependencies=[Depends(require_service_token)])
+router = APIRouter(prefix="/internal", tags=["internal"],
+                   dependencies=[Depends(require_service("banknetwork:read", "bank-finder"))])
 
 
 @router.get("/dealers/{dealer_id}/bank-ids")

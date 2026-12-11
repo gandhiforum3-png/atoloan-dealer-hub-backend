@@ -11,6 +11,7 @@ import logging
 import httpx
 
 from app.core.config import get_settings
+from app.core.service_tokens import BACKEND, ServiceAuthError, service_headers
 
 logger = logging.getLogger(__name__)
 
@@ -24,14 +25,15 @@ class RateSheetServiceUnavailableError(Exception):
 async def parse_rate_sheet(filename: str, content: bytes, content_type: str | None) -> dict:
     url = f"{settings.atoloan_backend_base_url.rstrip('/')}/ratesheetuploader"
     try:
+        headers = await service_headers(BACKEND, ("ratesheets:upload",), for_dealer=True)
         async with httpx.AsyncClient(timeout=120.0) as client:
             response = await client.post(
                 url,
                 files={"file": (filename, content, content_type or "application/pdf")},
-                headers=settings.backend_headers,
+                headers=headers,
             )
             response.raise_for_status()
-    except httpx.HTTPError as exc:
+    except (httpx.HTTPError, ServiceAuthError) as exc:
         logger.exception("atoloan-backend rate sheet upload failed")
         raise RateSheetServiceUnavailableError(str(exc)) from exc
 
@@ -58,10 +60,11 @@ async def save_rate_sheet(rate_sheet: dict) -> dict:
     """
     url = f"{settings.atoloan_backend_base_url.rstrip('/')}/update"
     try:
+        headers = await service_headers(BACKEND, ("ratesheets:upload",), for_dealer=True)
         async with httpx.AsyncClient(timeout=30.0) as client:
-            response = await client.post(url, json=rate_sheet, headers=settings.backend_headers)
+            response = await client.post(url, json=rate_sheet, headers=headers)
             response.raise_for_status()
-    except httpx.HTTPError as exc:
+    except (httpx.HTTPError, ServiceAuthError) as exc:
         logger.exception("atoloan-backend rate sheet save failed")
         raise RateSheetServiceUnavailableError(str(exc)) from exc
 

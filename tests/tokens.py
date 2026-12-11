@@ -38,3 +38,30 @@ def dealer_token(dealer_id, typ="dealer", aud="atoloans-dealer-api", key=KEY, cl
 def gateway_headers(token: str) -> dict[str, str]:
     """What the gateway adds to a signed-in dealer's request."""
     return {"X-Auth-Request-Access-Token": token}
+
+
+def service_token(client: str, scopes, aud="atoloans-dealer-api", key=KEY, **overrides) -> str:
+    """A Hydra client credentials token: the service itself (sub == client_id, no typ)."""
+    now = int(time.time())
+    claims = {"iss": ISSUER, "aud": [aud], "sub": client, "client_id": client, "iat": now, "exp": now + 300,
+              "jti": uuid.uuid4().hex, "scp": list(scopes)}
+    claims.update(overrides)
+    return jwt.encode({k: v for k, v in claims.items() if v is not None}, key, algorithm="ES256", headers={"kid": "k1"})
+
+
+def bearer(token: str) -> dict[str, str]:
+    return {"Authorization": f"Bearer {token}"}
+
+
+class FakeTokenSource:
+    """Stands in for Hydra's token endpoint: records (audience, scopes) asked for."""
+
+    def __init__(self, error: Exception | None = None):
+        self.asked: list[tuple[str, tuple[str, ...]]] = []
+        self.error = error
+
+    async def headers(self, audience, scopes):
+        self.asked.append((audience, tuple(scopes)))
+        if self.error:
+            raise self.error
+        return {"Authorization": f"Bearer svc-token-for-{audience}"}

@@ -1,77 +1,13 @@
 """
-Service-to-service auth for /internal routes, a login-failure throttle, and
-per-dealer daily quotas for costly operations.
+A login-failure throttle and per-dealer daily quotas for costly operations.
 
-Service-to-service auth: each calling service has its own token
-(TOKEN_FROM_<CALLER>, the same value as that caller's TOKEN_TO_<THIS SERVICE>;
-atoloan/<env>/<caller>-to-<target> in Secrets Manager), so a leaked token opens
-only that caller's routes, and every call is logged with who made it. The old
-shared SERVICE_TOKEN is still accepted, with a warning, until
-ACCEPT_SHARED_SERVICE_TOKEN=false.
-
-Callers here: atoloans-bank-finder (a dealer's bank network, /internal).
+Service-to-service calls are checked in app/core/service_tokens.py (Hydra service
+tokens, auth plan step 4).
 """
-import hmac
-import logging
 import time
 from collections import defaultdict, deque
 
-from fastapi import Header, HTTPException, Request
-
-from app.core.config import get_settings
-
-logger = logging.getLogger(__name__)
-
-SHARED_TOKEN = "shared SERVICE_TOKEN"
-
-
-def _matches(sent: str, expected: str) -> bool:
-    # Fail closed: an unset token must never match an empty header. Compared as
-    # bytes, so a non-ASCII header is a mismatch rather than a TypeError.
-    return bool(expected) and hmac.compare_digest(sent.encode(), expected.encode())
-
-
-def service_caller(x_service_token: str) -> str | None:
-    """Which service sent this X-Service-Token: its name, SHARED_TOKEN for the old
-    shared SERVICE_TOKEN (only while ACCEPT_SHARED_SERVICE_TOKEN is on), or None."""
-    settings = get_settings()
-    for name, token in settings.inbound_service_tokens.items():
-        if _matches(x_service_token, token):
-            return name
-    if settings.accept_shared_service_token and _matches(x_service_token, settings.service_token):
-        return SHARED_TOKEN
-    return None
-
-
-def log_service_call(caller: str, request: Request) -> None:
-    if caller == SHARED_TOKEN:
-        # The switch-over gate: SERVICE_TOKEN can be deleted once this hasn't fired for 7 days
-        logger.warning("service call with the shared SERVICE_TOKEN: %s %s", request.method, request.url.path)
-    else:
-        logger.info("service call from %s: %s %s", caller, request.method, request.url.path)
-
-
-def require_caller(*allowed: str):
-    """Route dependency for routes only some services may call. The shared
-    SERVICE_TOKEN never qualifies: it can't say which service is calling."""
-
-    def dependency(request: Request, x_service_token: str = Header(default="")) -> str:
-        caller = service_caller(x_service_token)
-        if caller is None or caller == SHARED_TOKEN or caller not in allowed:
-            raise HTTPException(status_code=401, detail="not authorized")
-        log_service_call(caller, request)
-        return caller
-
-    return dependency
-
-
-def require_service_token(request: Request, x_service_token: str = Header(default="")) -> str:
-    """Route dependency: 401 unless a known service sent the call; returns its name."""
-    caller = service_caller(x_service_token)
-    if caller is None:
-        raise HTTPException(status_code=401, detail="not authorized")
-    log_service_call(caller, request)
-    return caller
+from fastapi import HTTPException
 
 
 class LoginThrottle:

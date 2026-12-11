@@ -50,7 +50,7 @@ async def _submissions(conn: AsyncConnection) -> dict[int, dict]:
 
 async def _lenders(conn: AsyncConnection) -> list[dict]:
     try:
-        payload = await backend_request("GET", "/credit-unions")
+        payload = await backend_request("GET", "/credit-unions", scopes=("creditunions:read",))
     except BackendUnavailableError as exc:
         raise _unavailable(exc) from exc
 
@@ -105,7 +105,7 @@ async def get_lender(
 ) -> dict:
     lender = await _lender_or_404(conn, bank_id)
     try:
-        rate_sheet = await backend_request("GET", f"/credit-unions/{bank_id}/ratesheet")
+        rate_sheet = await backend_request("GET", f"/credit-unions/{bank_id}/ratesheet", scopes=("creditunions:read",))
     except BackendNotFoundError as exc:
         raise HTTPException(status_code=404, detail="lender not found") from exc
     except BackendUnavailableError as exc:
@@ -124,7 +124,8 @@ async def set_lender_approval(
     if lender["approval_status"] == payload.status:
         return lender
     try:
-        await backend_request("POST", f"/credit-unions/{bank_id}/approval", json={"status": payload.status})
+        await backend_request("POST", f"/credit-unions/{bank_id}/approval", scopes=("creditunions:write",),
+                              json={"status": payload.status})
     except BackendNotFoundError as exc:
         raise HTTPException(status_code=404, detail="lender not found") from exc
     except BackendUnavailableError as exc:
@@ -148,7 +149,7 @@ async def reject_lender(
     if lender["approval_status"] != "pending":
         raise HTTPException(status_code=409, detail="only pending lenders can be rejected — unpublish it first")
     try:
-        await backend_request("DELETE", f"/credit-unions/{bank_id}")
+        await backend_request("DELETE", f"/credit-unions/{bank_id}", scopes=("creditunions:write",))
     except BackendNotFoundError as exc:
         raise HTTPException(status_code=404, detail="lender not found") from exc
     except BackendUnavailableError as exc:

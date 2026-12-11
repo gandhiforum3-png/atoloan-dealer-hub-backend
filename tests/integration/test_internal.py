@@ -1,12 +1,13 @@
 """
-Server-to-server endpoints under /internal — no dealer login, but the
-shared X-Service-Token is required.
+Server-to-server endpoints under /internal: no dealer login, but bank-finder's
+service token (scope banknetwork:read) is required.
 """
 import pytest
 
 from app.models.bank import BankOut
+from tests.tokens import bearer, dealer_token, service_token
 
-SERVICE_HEADERS = {"X-Service-Token": "test-service-token"}
+SERVICE_HEADERS = bearer(service_token("bank-finder", ["banknetwork:read"]))
 
 
 def _fake_bank_list(monkeypatch):
@@ -54,7 +55,25 @@ async def test_dealer_with_no_selection_returns_empty_list(client, logged_in_dea
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("headers", [{}, {"X-Service-Token": "wrong"}])
+@pytest.mark.parametrize("headers", [{}, {"X-Service-Token": "wrong"}, bearer("garbage")])
 async def test_bank_ids_requires_service_token(client, headers):
     response = await client.get("/internal/dealers/D-DOES-NOT-EXIST/bank-ids", headers=headers)
     assert response.status_code == 401
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("token", [
+    dealer_token("DLR-000001"),                                   # a dealer, through the gateway or not
+    service_token("atoloans-auth", ["dealers:authenticate"]),     # another service
+])
+async def test_bank_ids_refuses_anyone_but_bank_finder(client, token):
+    response = await client.get("/internal/dealers/D-DOES-NOT-EXIST/bank-ids", headers=bearer(token))
+    assert response.status_code == 403
+
+
+@pytest.mark.asyncio
+async def test_a_service_token_never_signs_a_dealer_in(client):
+    # dealer routes require a dealer's token (typ dealer): a service token is refused there
+    token = service_token("bank-finder", ["banknetwork:read"])
+    assert (await client.get("/auth/me", headers=bearer(token))).status_code == 401
+    assert (await client.get("/auth/me", headers={"X-Auth-Request-Access-Token": token})).status_code == 401

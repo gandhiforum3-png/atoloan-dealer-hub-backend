@@ -1,23 +1,21 @@
 """
 /internal/auth: atoloans-auth checks a dealer's password here. Only atoloans-auth's
-own token may call it: not bank-finder's, and not the old shared SERVICE_TOKEN.
+service token (scope dealers:authenticate) may call it: not bank-finder's, nor a dealer's.
 """
 import pytest
 from sqlalchemy import update
 
-from app.core.config import get_settings
 from app.core.security import login_throttle
 from app.db import get_engine
 from app.models.dealer_user_table import dealer_user_table
 
-AUTH = {"X-Service-Token": "auth-to-dealer-hub"}
+from tests.tokens import bearer, dealer_token, service_token
+
+AUTH = bearer(service_token("atoloans-auth", ["dealers:authenticate"]))
 
 
 @pytest.fixture(autouse=True)
-def auth_token(monkeypatch):
-    settings = get_settings()
-    monkeypatch.setattr(settings, "token_from_auth", "auth-to-dealer-hub")
-    monkeypatch.setattr(settings, "token_from_bank_finder", "bank-finder-to-dealer-hub")
+def auth_token():
     login_throttle._failures.clear()
     yield
     login_throttle._failures.clear()
@@ -67,17 +65,29 @@ async def test_active_dealer_lookup(client, logged_in_dealer):
     assert (await client.get("/internal/auth/dealers/DLR-999999", headers=AUTH)).status_code == 404
 
 
-@pytest.mark.parametrize("headers", [
-    {},
-    {"X-Service-Token": "test-service-token"},         # the old shared token can't say who's calling
-    {"X-Service-Token": "bank-finder-to-dealer-hub"},  # a known service, but not atoloans-auth
-    {"X-Service-Token": "wrong"},
+@pytest.mark.parametrize("headers,status", [
+    # no service token: the signed-in dealer's own gateway token is what's checked, and refused
+    ({"Authorization": ""}, 403),
+    ({"X-Service-Token": "an-old-shared-token"}, 403),
+    (bearer(service_token("bank-finder", ["banknetwork:read"])), 403),          # a known service, but not atoloans-auth
+    (bearer(service_token("bank-finder", ["dealers:authenticate"])), 403),      # even with the scope
+    (bearer(service_token("atoloans-auth", ["banknetwork:read"])), 403),        # atoloans-auth, wrong scope
+    (bearer(service_token("atoloans-auth", ["dealers:authenticate"], aud="atoloans-api")), 401),
+    (bearer("wrong"), 401),
 ])
-async def test_only_atoloans_auth_may_call(client, logged_in_dealer, headers):
+async def test_only_atoloans_auth_may_call(client, logged_in_dealer, headers, status):
+    # client carries the signed-in dealer's gateway token too: a dealer's token is never enough
     login = await client.post("/internal/auth/dealer-login", headers=headers, json={
         "email": logged_in_dealer["email"], "password": logged_in_dealer["password"]})
     lookup = await client.get(f"/internal/auth/dealers/{logged_in_dealer['dealer_id']}", headers=headers)
-    assert login.status_code == lookup.status_code == 401
+    assert login.status_code == lookup.status_code == status
+
+
+async def test_atoloans_auth_logged_as_the_caller(client, logged_in_dealer, caplog):
+    caplog.set_level("INFO", logger="app.core.service_tokens")
+    await client.post("/internal/auth/dealer-login", headers=AUTH, json={
+        "email": logged_in_dealer["email"], "password": logged_in_dealer["password"]})
+    assert "service call from atoloans-auth: POST /internal/auth/dealer-login" in caplog.text
 
 
 async def test_password_over_bcrypts_limit_is_a_422(client):
