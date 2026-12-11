@@ -20,6 +20,7 @@ from app.api.routers.banks import router as banks_router
 from app.api.routers.dealer_admin import router as dealer_admin_router
 from app.api.routers.health import router as health_router
 from app.api.routers.internal import router as internal_router
+from app.api.routers.internal_auth import router as internal_auth_router
 from app.api.routers.public import router as public_router
 from app.api.routers.qr_codes import router as qr_codes_router
 from app.api.routers.rate_sheets import router as rate_sheets_router
@@ -82,6 +83,7 @@ app.include_router(public_router)
 app.include_router(banks_router)
 app.include_router(rate_sheets_router)
 app.include_router(internal_router)
+app.include_router(internal_auth_router)
 app.include_router(soft_pull_router)
 app.include_router(applications_router)
 app.include_router(dealer_admin_router)
