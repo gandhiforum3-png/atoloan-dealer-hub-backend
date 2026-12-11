@@ -47,6 +47,11 @@ class Settings(BaseSettings):
     # TOKEN_FROM_AUTH (atoloans-auth-to-dealer-hub): atoloans-auth checking a dealer's
     # password at sign-in (/internal/auth). Only that caller may use those routes.
     token_from_auth: str = ""
+    # atoloans-auth, for ending a dealer's sessions after a password change, reset or
+    # deactivation: AUTH_SERVICE_URL (in-cluster) and TOKEN_TO_AUTH (dealer-hub-to-auth,
+    # = atoloans-auth's TOKEN_FROM_DEALER_HUB). AUTH_SERVICE_URL unset = skipped (local).
+    auth_service_url: str = ""
+    token_to_auth: str = ""
     # Old shared secret, from before per-caller tokens: sent where a target's own
     # token is unset, and accepted (with a warning) while ACCEPT_SHARED_SERVICE_TOKEN
     # is true. Turn that off, then delete SERVICE_TOKEN, once the warnings stop.
