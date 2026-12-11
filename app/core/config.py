@@ -36,9 +36,19 @@ class Settings(BaseSettings):
     # Secure by default; set AUTH_COOKIE_SECURE=false only for local http dev
     auth_cookie_secure: bool = True
 
-    # Shared secret sent as X-Service-Token on calls to atoloan-backend and
-    # required on this service's /internal routes. Must match atoloan-backend's.
+    # Service-to-service tokens, one per caller-to-target pair (app/core/security.py),
+    # each the same value on both ends (atoloan/<env>/<caller>-to-<target>):
+    # TOKEN_TO_BACKEND (dealer-hub-to-backend) and TOKEN_TO_BANK_FINDER
+    # (dealer-hub-to-bank-finder) are sent; TOKEN_FROM_BANK_FINDER
+    # (bank-finder-to-dealer-hub) is required on /internal.
+    token_to_backend: str = ""
+    token_to_bank_finder: str = ""
+    token_from_bank_finder: str = ""
+    # Old shared secret, from before per-caller tokens: sent where a target's own
+    # token is unset, and accepted (with a warning) while ACCEPT_SHARED_SERVICE_TOKEN
+    # is true. Turn that off, then delete SERVICE_TOKEN, once the warnings stop.
     service_token: str = ""
+    accept_shared_service_token: bool = True
 
     # Swagger UI / OpenAPI schema — on for local dev only
     enable_docs: bool = False
@@ -72,8 +82,19 @@ class Settings(BaseSettings):
         return value
 
     @property
-    def service_headers(self) -> dict[str, str]:
-        return {"X-Service-Token": self.service_token}
+    def inbound_service_tokens(self) -> dict[str, str]:
+        """Caller name -> the token it sends here."""
+        return {"bank-finder": self.token_from_bank_finder}
+
+    @property
+    def backend_headers(self) -> dict[str, str]:
+        """For calls to atoloan-backend."""
+        return {"X-Service-Token": self.token_to_backend or self.service_token}
+
+    @property
+    def bank_finder_headers(self) -> dict[str, str]:
+        """For calls to atoloans-bank-finder."""
+        return {"X-Service-Token": self.token_to_bank_finder or self.service_token}
 
     @property
     def cors_origins_list(self) -> list[str]:

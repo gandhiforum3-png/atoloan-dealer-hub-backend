@@ -28,7 +28,7 @@ async def parse_rate_sheet(filename: str, content: bytes, content_type: str | No
             response = await client.post(
                 url,
                 files={"file": (filename, content, content_type or "application/pdf")},
-                headers=settings.service_headers,
+                headers=settings.backend_headers,
             )
             response.raise_for_status()
     except httpx.HTTPError as exc:
@@ -59,7 +59,7 @@ async def save_rate_sheet(rate_sheet: dict) -> dict:
     url = f"{settings.atoloan_backend_base_url.rstrip('/')}/update"
     try:
         async with httpx.AsyncClient(timeout=30.0) as client:
-            response = await client.post(url, json=rate_sheet, headers=settings.service_headers)
+            response = await client.post(url, json=rate_sheet, headers=settings.backend_headers)
             response.raise_for_status()
     except httpx.HTTPError as exc:
         logger.exception("atoloan-backend rate sheet save failed")
