@@ -91,10 +91,12 @@ async def test_old_dealer_users_become_dealerships_and_owners(old_engine):
     dealerships, users, fks, pk, audit = await _snapshot(old_engine)
 
     assert [tuple(d) for d in dealerships] == [("DLR-000001", "First Auto", True), ("DLR-000002", "Second Motors", False)]
-    # One owner per old row, numbered in sign-up order; passwords, names and flags kept
+    # One owner per old row, numbered in sign-up order; passwords, names and admin flags kept.
+    # A deactivated old row is a deactivated dealership; its owner stays active, so
+    # reactivating the dealership lets them back in
     assert [tuple(u) for u in users] == [
         ("USR-000001", "DLR-000001", "first@example.com", "h1", "First", "owner", True, True),
-        ("USR-000002", "DLR-000002", "second@example.com", "h2", "Second", "owner", False, False),
+        ("USR-000002", "DLR-000002", "second@example.com", "h2", "Second", "owner", False, True),
     ]
     assert pk == "user_id"
     # Every foreign key now points at dealerships: qr_codes (moved), dealer_users and the new tables

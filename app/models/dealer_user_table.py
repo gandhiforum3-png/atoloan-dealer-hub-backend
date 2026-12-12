@@ -134,6 +134,9 @@ BEGIN
     INSERT INTO dealerships (dealer_id, dealership_name, is_active, created_at)
     SELECT dealer_id, dealership_name, is_active, created_at FROM dealer_users
     ON CONFLICT (dealer_id) DO NOTHING;
+    -- A deactivated row meant a deactivated dealership: that now lives on dealerships,
+    -- so its login stays active (reactivating the dealership lets its owner back in)
+    UPDATE dealer_users SET is_active = true WHERE is_active = false;
 
     -- Every foreign key to dealer_users(dealer_id) now points at dealerships
     FOR fk IN
