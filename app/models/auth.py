@@ -19,9 +19,12 @@ class ChangePasswordRequest(BaseModel):
 
 
 class DealerUserOut(BaseModel):
-    dealer_id: str
+    """A signed-in dealership user: /auth/me, and what atoloans-auth puts in their tokens."""
+    user_id: str
+    dealer_id: str  # the dealership: every dealership-level row and service call uses it
     email: str
     name: str
     dealership_name: str
+    role: str  # owner | manager | staff
     is_admin: bool = False
     must_change_password: bool = False

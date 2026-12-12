@@ -70,9 +70,14 @@ async def test_connection() -> None:
         await conn.execute(text("SELECT 1"))
 
 
-async def create_tables() -> None:
-    engine = get_engine()
+async def create_tables(engine: AsyncEngine | None = None) -> None:
+    """The schema, at startup: one transaction, so a failed migration leaves nothing half
+    done, under an advisory lock, so two instances starting together take turns."""
+    tables = app.models.dealer_user_table
+    engine = engine or get_engine()
     async with engine.begin() as conn:
+        await conn.execute(text("SELECT pg_advisory_xact_lock(hashtext(:key))"), {"key": tables.MIGRATION_LOCK_KEY})
         await conn.run_sync(metadata.create_all)
-        for stmt in app.models.dealer_user_table.DEALER_USER_COLUMN_MIGRATIONS:
+        await conn.execute(text(tables.SPLIT_DEALERSHIPS_MIGRATION))
+        for stmt in tables.DEALER_USER_COLUMN_MIGRATIONS:
             await conn.execute(text(stmt))

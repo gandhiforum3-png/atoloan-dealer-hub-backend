@@ -8,7 +8,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from app.core.dependencies import get_conn
-from app.models.dealer_user_table import dealer_user_table
+from app.models.dealer_user_table import dealership_table
 from app.models.qr_code import PublicDealerOut
 from app.models.qr_code_table import qr_code_table
 
@@ -31,14 +31,14 @@ async def get_public_dealer_info(
     row = (
         await conn.execute(
             select(
-                dealer_user_table.c.dealer_id,
-                dealer_user_table.c.dealership_name,
+                dealership_table.c.dealer_id,
+                dealership_table.c.dealership_name,
             )
-            .select_from(dealer_user_table.join(qr_code_table))
+            .select_from(dealership_table.join(qr_code_table))
             .where(
-                dealer_user_table.c.dealer_id == dealer_id,
+                dealership_table.c.dealer_id == dealer_id,
                 qr_code_table.c.token == code,
-                dealer_user_table.c.is_active.is_(True),  # deactivated dealer → their printed codes stop working
+                dealership_table.c.is_active.is_(True),  # deactivated dealer → their printed codes stop working
             )
         )
     ).mappings().first()

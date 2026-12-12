@@ -11,7 +11,7 @@ dealer_billing_table = Table(
     Column(
         "dealer_id",
         String(20),
-        ForeignKey("dealer_users.dealer_id", ondelete="CASCADE"),
+        ForeignKey("dealerships.dealer_id", ondelete="CASCADE"),
         primary_key=True,
     ),
     Column("customer_id", String(64), unique=True, nullable=True),

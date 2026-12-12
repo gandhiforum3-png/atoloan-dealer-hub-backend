@@ -28,11 +28,19 @@ def verifier(state: dict | None = None) -> TokenVerifier:
     return TokenVerifier(issuer=ISSUER, audience="atoloans-dealer-api", transport=jwks_transport(state))
 
 
-def dealer_token(dealer_id, typ="dealer", aud="atoloans-dealer-api", key=KEY, claim_dealer_id=None) -> str:
+def dealer_token(user_id, dealer_id=None, typ="dealer", aud="atoloans-dealer-api", key=KEY, role="owner") -> str:
+    """A dealership user's access token as atoloans-auth issues it: sub = user_id, the
+    dealership in dealer_id (defaults to user_id for made-up ids)."""
     now = int(time.time())
-    return jwt.encode({"iss": ISSUER, "aud": [aud], "sub": dealer_id, "client_id": "dealer-web", "iat": now, "exp": now + 300,
-                       "jti": uuid.uuid4().hex, "typ": typ, "dealer_id": claim_dealer_id or dealer_id, "roles": ["dealer"]},
+    return jwt.encode({"iss": ISSUER, "aud": [aud], "sub": user_id, "client_id": "dealer-web", "iat": now, "exp": now + 300,
+                       "jti": uuid.uuid4().hex, "typ": typ, "dealer_id": dealer_id or user_id, "dealer_role": role,
+                       "roles": ["dealer"]},
                       key, algorithm="ES256", headers={"kid": "k1"})
+
+
+def user_token(user: dict, **kw) -> str:
+    """The token for a user dict from the conftest fixtures (user_id, dealer_id)."""
+    return dealer_token(user["user_id"], user["dealer_id"], **kw)
 
 
 def gateway_headers(token: str) -> dict[str, str]:

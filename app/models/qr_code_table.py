@@ -11,7 +11,7 @@ qr_code_table = Table(
     Column(
         "dealer_id",
         String(20),
-        ForeignKey("dealer_users.dealer_id", ondelete="CASCADE"),
+        ForeignKey("dealerships.dealer_id", ondelete="CASCADE"),
         primary_key=True,
     ),
     Column("label", String(200), nullable=False, server_default="Showroom QR"),

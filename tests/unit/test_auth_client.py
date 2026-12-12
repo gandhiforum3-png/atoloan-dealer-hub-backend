@@ -1,5 +1,5 @@
 """
-dealer-hub -> atoloans-auth: ending a dealer's Hydra sessions. Never raises; a
+dealer-hub -> atoloans-auth: ending a user's Hydra sessions. Never raises; a
 failure is an error in the log, not a failed password change.
 """
 import asyncio
@@ -42,10 +42,10 @@ def test_asks_atoloans_auth_with_its_service_token(monkeypatch, configured, toke
 
     async def run():
         service_tokens.remember_dealer_token("an-admin-dealers-token")  # never forwarded here
-        return await auth_client.end_dealer_sessions("DLR-000007")
+        return await auth_client.end_user_sessions("USR-000007")
 
     assert asyncio.run(run()) is True
-    assert seen == [("POST", "http://atoloans-auth.auth.svc/internal/dealers/DLR-000007/revoke-sessions",
+    assert seen == [("POST", "http://atoloans-auth.auth.svc/internal/users/USR-000007/revoke-sessions",
                      "Bearer svc-token-for-atoloans-auth", None)]
     assert token_source.asked == [("atoloans-auth", ("sessions:revoke",))]
 
@@ -53,7 +53,7 @@ def test_asks_atoloans_auth_with_its_service_token(monkeypatch, configured, toke
 def test_skipped_without_auth_service_url(monkeypatch):
     monkeypatch.setattr(settings, "auth_service_url", "")
     seen = _fake_auth(monkeypatch, 204)
-    assert asyncio.run(auth_client.end_dealer_sessions("DLR-000007")) is False
+    assert asyncio.run(auth_client.end_user_sessions("USR-000007")) is False
     assert seen == []
 
 
@@ -61,7 +61,7 @@ def test_without_a_service_token_nothing_is_sent(monkeypatch, caplog):
     monkeypatch.setattr(settings, "auth_service_url", "http://auth")
     monkeypatch.setattr(service_tokens, "token_source", lambda: FakeTokenSource(error=ValueError("no secret")))
     seen = _fake_auth(monkeypatch, 204)
-    assert asyncio.run(auth_client.end_dealer_sessions("DLR-000007")) is False
+    assert asyncio.run(auth_client.end_user_sessions("USR-000007")) is False
     assert seen == []
     assert "no service token" in caplog.text
 
@@ -70,12 +70,12 @@ def test_without_a_service_token_nothing_is_sent(monkeypatch, caplog):
 def test_failure_is_logged_not_raised(monkeypatch, configured, caplog, answer):
     caplog.set_level(logging.ERROR)
     _fake_auth(monkeypatch, answer)
-    assert asyncio.run(auth_client.end_dealer_sessions("DLR-000007")) is False
-    assert "could not end the Hydra sessions of dealer DLR-000007" in caplog.text
+    assert asyncio.run(auth_client.end_user_sessions("USR-000007")) is False
+    assert "could not end the Hydra sessions of user USR-000007" in caplog.text
     assert "dealer-hub-to-auth" not in caplog.text
 
 
-def test_dealer_id_is_one_path_segment(monkeypatch, configured):
+def test_user_id_is_one_path_segment(monkeypatch, configured):
     seen = _fake_auth(monkeypatch, 204)
-    asyncio.run(auth_client.end_dealer_sessions("../x?y"))
-    assert seen[0][1] == "http://atoloans-auth.auth.svc/internal/dealers/..%2Fx%3Fy/revoke-sessions"
+    asyncio.run(auth_client.end_user_sessions("../x?y"))
+    assert seen[0][1] == "http://atoloans-auth.auth.svc/internal/users/..%2Fx%3Fy/revoke-sessions"

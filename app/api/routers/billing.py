@@ -7,7 +7,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from app.core.billing_catalog import CREDIT_PACKS, PLANS
-from app.core.dependencies import get_conn, get_current_user
+from app.core.dependencies import get_conn, require_owner
 from app.models.auth import DealerUserOut
 from app.models.billing import (
     CancelSubscriptionRequest,
@@ -39,7 +39,7 @@ async def get_credit_packs() -> list[CreditPackOut]:
 
 @router.get("/plan")
 async def get_current_plan(
-    current_user: DealerUserOut = Depends(get_current_user),
+    current_user: DealerUserOut = Depends(require_owner),
     conn: AsyncConnection = Depends(get_conn),
 ) -> CurrentPlanOut:
     status = await billing_service.get_current_plan_status(conn, current_user.dealer_id)
@@ -48,7 +48,7 @@ async def get_current_plan(
 
 @router.post("/setup-intents")
 async def create_setup_intent(
-    current_user: DealerUserOut = Depends(get_current_user),
+    current_user: DealerUserOut = Depends(require_owner),
     conn: AsyncConnection = Depends(get_conn),
 ) -> SetupIntentOut:
     result = await billing_service.create_setup_intent(conn, current_user.dealer_id)
@@ -58,7 +58,7 @@ async def create_setup_intent(
 @router.post("/payment-methods")
 async def add_payment_method(
     payload: ConfirmPaymentMethodRequest,
-    current_user: DealerUserOut = Depends(get_current_user),
+    current_user: DealerUserOut = Depends(require_owner),
     conn: AsyncConnection = Depends(get_conn),
 ) -> PaymentMethodOut:
     try:
@@ -78,7 +78,7 @@ async def add_payment_method(
 
 @router.get("/payment-methods")
 async def list_payment_methods(
-    current_user: DealerUserOut = Depends(get_current_user),
+    current_user: DealerUserOut = Depends(require_owner),
     conn: AsyncConnection = Depends(get_conn),
 ) -> list[PaymentMethodOut]:
     rows = await billing_service.list_payment_methods(conn, current_user.dealer_id)
@@ -88,7 +88,7 @@ async def list_payment_methods(
 @router.post("/payment-methods/{payment_method_id}/default")
 async def set_default_payment_method(
     payment_method_id: str,
-    current_user: DealerUserOut = Depends(get_current_user),
+    current_user: DealerUserOut = Depends(require_owner),
     conn: AsyncConnection = Depends(get_conn),
 ) -> PaymentMethodOut:
     try:
@@ -103,7 +103,7 @@ async def set_default_payment_method(
 @router.delete("/payment-methods/{payment_method_id}", status_code=204)
 async def remove_payment_method(
     payment_method_id: str,
-    current_user: DealerUserOut = Depends(get_current_user),
+    current_user: DealerUserOut = Depends(require_owner),
     conn: AsyncConnection = Depends(get_conn),
 ) -> None:
     try:
@@ -119,7 +119,7 @@ async def remove_payment_method(
 @router.post("/subscriptions")
 async def subscribe(
     payload: SubscribeRequest,
-    current_user: DealerUserOut = Depends(get_current_user),
+    current_user: DealerUserOut = Depends(require_owner),
     conn: AsyncConnection = Depends(get_conn),
 ) -> SubscriptionOut:
     try:
@@ -142,7 +142,7 @@ async def subscribe(
 @router.post("/subscriptions/cancel")
 async def cancel_subscription(
     payload: CancelSubscriptionRequest,
-    current_user: DealerUserOut = Depends(get_current_user),
+    current_user: DealerUserOut = Depends(require_owner),
     conn: AsyncConnection = Depends(get_conn),
 ) -> SubscriptionOut:
     try:
@@ -157,7 +157,7 @@ async def cancel_subscription(
 @router.post("/charges")
 async def charge_one_time(
     payload: OneTimeChargeRequest,
-    current_user: DealerUserOut = Depends(get_current_user),
+    current_user: DealerUserOut = Depends(require_owner),
     conn: AsyncConnection = Depends(get_conn),
 ) -> PaymentOut:
     try:
@@ -176,7 +176,7 @@ async def charge_one_time(
 @router.get("/history")
 async def get_history(
     limit: int = 50,
-    current_user: DealerUserOut = Depends(get_current_user),
+    current_user: DealerUserOut = Depends(require_owner),
     conn: AsyncConnection = Depends(get_conn),
 ) -> list[PaymentOut]:
     rows = await billing_service.list_payment_history(conn, current_user.dealer_id, limit)

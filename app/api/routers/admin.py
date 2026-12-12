@@ -13,7 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 from app.core.dependencies import get_conn, require_admin
 from app.models.auth import DealerUserOut
 from app.models.bank_dealer_table import bank_dealer_table
-from app.models.dealer_user_table import dealer_user_table
+from app.models.dealer_user_table import dealership_table
 from app.models.lender_submission_table import lender_submission_table
 from app.services.applications_service import all_applications_summary, list_all_applications
 from app.services.audit_service import record_admin_action
@@ -36,11 +36,11 @@ async def _submissions(conn: AsyncConnection) -> dict[int, dict]:
             select(
                 lender_submission_table.c.bank_id,
                 lender_submission_table.c.submitted_at,
-                dealer_user_table.c.dealer_id,
-                dealer_user_table.c.dealership_name,
+                dealership_table.c.dealer_id,
+                dealership_table.c.dealership_name,
             ).join(
-                dealer_user_table,
-                dealer_user_table.c.dealer_id == lender_submission_table.c.dealer_id,
+                dealership_table,
+                dealership_table.c.dealer_id == lender_submission_table.c.dealer_id,
                 isouter=True,
             )
         )
@@ -132,7 +132,7 @@ async def set_lender_approval(
         raise _unavailable(exc) from exc
 
     action = "approve_lender" if payload.status == "approved" else "unpublish_lender"
-    await record_admin_action(conn, admin.dealer_id, action, "lender", bank_id, {"name": lender["name"]})
+    await record_admin_action(conn, admin, action, "lender", bank_id, {"name": lender["name"]})
     return {**lender, "approval_status": payload.status}
 
 
@@ -159,7 +159,7 @@ async def reject_lender(
     await conn.execute(delete(lender_submission_table).where(lender_submission_table.c.bank_id == bank_id))
     await record_admin_action(
         conn,
-        admin.dealer_id,
+        admin,
         "reject_lender",
         "lender",
         bank_id,
@@ -169,7 +169,7 @@ async def reject_lender(
 
 
 async def _dealer_names(conn: AsyncConnection) -> dict[str, str]:
-    rows = (await conn.execute(select(dealer_user_table.c.dealer_id, dealer_user_table.c.dealership_name))).all()
+    rows = (await conn.execute(select(dealership_table.c.dealer_id, dealership_table.c.dealership_name))).all()
     return {row.dealer_id: row.dealership_name for row in rows}
 
 

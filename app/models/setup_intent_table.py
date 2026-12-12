@@ -12,7 +12,7 @@ setup_intent_table = Table(
     Column(
         "dealer_id",
         String(20),
-        ForeignKey("dealer_users.dealer_id", ondelete="CASCADE"),
+        ForeignKey("dealerships.dealer_id", ondelete="CASCADE"),
         nullable=False,
         index=True,
     ),

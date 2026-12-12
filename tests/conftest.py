@@ -16,11 +16,11 @@ import asyncio
 import app.db as db
 from app.db import get_engine
 from app.main import app
-from app.models.dealer_user_table import dealer_user_table, next_dealer_id
+from app.models.dealer_user_table import dealer_user_table, dealership_table, next_dealer_id, next_user_id
 from app.services.auth_service import hash_password
 import app.core.dependencies as deps
 import app.core.service_tokens as service_tokens
-from tests.tokens import FakeTokenSource, dealer_token, gateway_headers, verifier
+from tests.tokens import FakeTokenSource, gateway_headers, user_token, verifier
 
 
 async def _migrate_test_db() -> None:
@@ -57,29 +57,44 @@ async def client():
         yield ac
 
 
+PASSWORD = "correct-horse-battery-staple"
+_PASSWORD_HASH = hash_password(PASSWORD)
+
+
+async def add_user(dealer_id: str, role: str = "staff", **values) -> dict:
+    """Another user of an existing dealership."""
+    email = values.pop("email", f"{uuid.uuid4()}@example.com")
+    async with get_engine().begin() as conn:
+        user_id = await next_user_id(conn)
+        await conn.execute(insert(dealer_user_table).values(
+            user_id=user_id, dealer_id=dealer_id, email=email, password_hash=_PASSWORD_HASH,
+            name=values.pop("name", f"Test {role.title()}"), role=role, **values))
+    return {"user_id": user_id, "dealer_id": dealer_id, "email": email, "password": PASSWORD, "role": role}
+
+
+async def add_dealership(role: str = "owner", **values) -> dict:
+    """A new dealership and its first user (the owner, unless role says otherwise)."""
+    async with get_engine().begin() as conn:
+        dealer_id = await next_dealer_id(conn)
+        await conn.execute(insert(dealership_table).values(dealer_id=dealer_id, dealership_name="Test Auto Group"))
+    return await add_user(dealer_id, role, name="Test Dealer", **values)
+
+
+async def remove_dealership(dealer_id: str) -> None:
+    async with get_engine().begin() as conn:
+        await conn.execute(dealer_user_table.delete().where(dealer_user_table.c.dealer_id == dealer_id))
+        await conn.execute(dealership_table.delete().where(dealership_table.c.dealer_id == dealer_id))
+
+
+def sign_in(client, user: dict) -> None:
+    """Signed in through the gateway: every request carries the user's access token."""
+    client.headers.update(gateway_headers(user_token(user)))
+
+
 @pytest.fixture
 async def logged_in_dealer(client):
-    email = f"{uuid.uuid4()}@example.com"
-    password = "correct-horse-battery-staple"
-    engine = get_engine()
-    async with engine.begin() as conn:
-        dealer_id = await next_dealer_id(conn)
-        await conn.execute(
-            insert(dealer_user_table).values(
-                dealer_id=dealer_id,
-                email=email,
-                password_hash=hash_password(password),
-                name="Test Dealer",
-                dealership_name="Test Auto Group",
-            )
-        )
-
-    # Signed in through the gateway: every request carries the dealer's access token
-    client.headers.update(gateway_headers(dealer_token(dealer_id)))
-
-    yield {"dealer_id": dealer_id, "email": email, "password": password}
-
-    async with engine.begin() as conn:
-        await conn.execute(
-            dealer_user_table.delete().where(dealer_user_table.c.dealer_id == dealer_id)
-        )
+    """A dealership's owner, signed in."""
+    user = await add_dealership()
+    sign_in(client, user)
+    yield user
+    await remove_dealership(user["dealer_id"])
