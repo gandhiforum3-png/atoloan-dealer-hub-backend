@@ -46,3 +46,57 @@ async def end_user_sessions(user_id: str) -> bool:
         return False
     logger.info("ended the Hydra sessions of user %s", user_id)
     return True
+
+
+# ── Passkeys (auth plan step 5b): they live in atoloans-auth, keyed by user_id ──────────
+
+STATUS_BATCH = 200  # atoloans-auth answers at most this many users per call
+
+
+class PasskeysUnavailable(Exception):
+    """atoloans-auth couldn't be asked (unset, no service token, unreachable or refused)."""
+
+
+async def _call(method: str, path: str, scope: str, **kwargs) -> httpx.Response:
+    settings = get_settings()
+    if not settings.auth_service_url:
+        raise PasskeysUnavailable("AUTH_SERVICE_URL unset")
+    try:
+        headers = await service_headers(AUTH, (scope,), for_dealer=False)
+    except ServiceAuthError as exc:
+        raise PasskeysUnavailable("no service token") from exc
+    try:
+        async with httpx.AsyncClient(timeout=10.0) as client:
+            return await client.request(method, f"{settings.auth_service_url.rstrip('/')}{path}", headers=headers, **kwargs)
+    except httpx.HTTPError as exc:
+        raise PasskeysUnavailable(type(exc).__name__) from exc
+
+
+async def passkey_status(user_ids: list[str]) -> dict[str, dict] | None:
+    """{user_id: {"passkeys": int, "enroll_deadline": iso | None}}, or None if atoloans-auth
+    can't say right now (the caller shows "unknown" rather than failing)."""
+    status: dict[str, dict] = {}
+    try:
+        for start in range(0, len(user_ids), STATUS_BATCH):
+            response = await _call("POST", "/internal/passkeys/status", "passkeys:read",
+                                   json={"user_ids": user_ids[start:start + STATUS_BATCH]})
+            if response.status_code != 200:
+                raise PasskeysUnavailable(f"HTTP {response.status_code}")
+            body = response.json()
+            if not isinstance(body, dict):
+                raise PasskeysUnavailable("malformed answer")
+            status.update(body)
+    except (PasskeysUnavailable, ValueError) as exc:
+        logger.error("passkey status unavailable: %s", exc)
+        return None
+    return status
+
+
+async def reset_passkeys(user_id: str) -> None:
+    """Delete every passkey of this user (atoloans-auth also ends their sessions); they set
+    one up again at their next sign-in. PasskeysUnavailable if it didn't happen."""
+    response = await _call("DELETE", f"/internal/users/{quote(user_id, safe='')}/passkeys", "passkeys:reset")
+    if response.status_code != 204:
+        logger.error("passkey reset of user %s failed: atoloans-auth returned %s", user_id, response.status_code)
+        raise PasskeysUnavailable(f"HTTP {response.status_code}")
+    logger.info("reset the passkeys of user %s", user_id)
