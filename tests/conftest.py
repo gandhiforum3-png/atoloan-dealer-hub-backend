@@ -3,12 +3,9 @@ import uuid
 
 # Must be set before app.* is imported
 os.environ["AUTH_ISSUER"] = "https://auth.atoloans.test"
-os.environ["SERVICE_TOKEN"] = "test-service-token"  # override any exported .env value
-# Per-caller tokens off unless a test sets them, whatever a local .env holds
-for _name in ("TOKEN_TO_BACKEND", "TOKEN_TO_BANK_FINDER", "TOKEN_FROM_BANK_FINDER", "TOKEN_FROM_AUTH",
-              "TOKEN_TO_AUTH", "AUTH_SERVICE_URL"):
+# No real Hydra or atoloans-auth, whatever a local .env holds
+for _name in ("AUTH_SERVICE_URL", "AUTH_CLIENT_SECRET", "AUTH_TOKEN_URL", "AUTH_JWKS_URL"):
     os.environ[_name] = ""
-os.environ["ACCEPT_SHARED_SERVICE_TOKEN"] = "true"
 
 import pytest
 from httpx import AsyncClient, ASGITransport
@@ -22,7 +19,8 @@ from app.main import app
 from app.models.dealer_user_table import dealer_user_table, next_dealer_id
 from app.services.auth_service import hash_password
 import app.core.dependencies as deps
-from tests.tokens import dealer_token, gateway_headers, verifier
+import app.core.service_tokens as service_tokens
+from tests.tokens import FakeTokenSource, dealer_token, gateway_headers, verifier
 
 
 async def _migrate_test_db() -> None:
@@ -38,9 +36,18 @@ asyncio.run(_migrate_test_db())
 
 @pytest.fixture(autouse=True)
 def _gateway_keys(monkeypatch):
-    """Gateway tokens are checked against the tests' own signing key."""
+    """Dealers' and services' tokens are checked against the tests' own signing key."""
     test_verifier = verifier()
     monkeypatch.setattr(deps, "token_verifier", lambda: test_verifier)
+    monkeypatch.setattr(service_tokens, "token_verifier", lambda: test_verifier)
+
+
+@pytest.fixture(autouse=True)
+def token_source(monkeypatch):
+    """Outbound service tokens without Hydra: records what each call asked for."""
+    source = FakeTokenSource()
+    monkeypatch.setattr(service_tokens, "token_source", lambda: source)
+    return source
 
 
 @pytest.fixture

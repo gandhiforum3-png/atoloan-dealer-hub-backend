@@ -26,27 +26,9 @@ class Settings(BaseSettings):
     # CORS allowed origins (comma-separated)
     cors_origins: str = "http://localhost:5173,http://localhost:5174"
 
-    # Service-to-service tokens, one per caller-to-target pair (app/core/security.py),
-    # each the same value on both ends (atoloan/<env>/<caller>-to-<target>):
-    # TOKEN_TO_BACKEND (dealer-hub-to-backend) and TOKEN_TO_BANK_FINDER
-    # (dealer-hub-to-bank-finder) are sent; TOKEN_FROM_BANK_FINDER
-    # (bank-finder-to-dealer-hub) is required on /internal.
-    token_to_backend: str = ""
-    token_to_bank_finder: str = ""
-    token_from_bank_finder: str = ""
-    # TOKEN_FROM_AUTH (atoloans-auth-to-dealer-hub): atoloans-auth checking a dealer's
-    # password at sign-in (/internal/auth). Only that caller may use those routes.
-    token_from_auth: str = ""
     # atoloans-auth, for ending a dealer's sessions after a password change, reset or
-    # deactivation: AUTH_SERVICE_URL (in-cluster) and TOKEN_TO_AUTH (dealer-hub-to-auth,
-    # = atoloans-auth's TOKEN_FROM_DEALER_HUB). AUTH_SERVICE_URL unset = skipped (local).
+    # deactivation (in-cluster URL). Unset = skipped (local development).
     auth_service_url: str = ""
-    token_to_auth: str = ""
-    # Old shared secret, from before per-caller tokens: sent where a target's own
-    # token is unset, and accepted (with a warning) while ACCEPT_SHARED_SERVICE_TOKEN
-    # is true. Turn that off, then delete SERVICE_TOKEN, once the warnings stop.
-    service_token: str = ""
-    accept_shared_service_token: bool = True
 
     # Swagger UI / OpenAPI schema — on for local dev only
     enable_docs: bool = False
@@ -57,6 +39,16 @@ class Settings(BaseSettings):
     # Old JWT_* / AUTH_COOKIE_* / AUTH_MODE variables are ignored if still set.
     auth_issuer: str = ""
     auth_audience: str = "atoloans-dealer-api"
+    # Service tokens (auth plan step 4, app/core/service_tokens.py): dealer-hub is the
+    # Hydra client AUTH_CLIENT_ID with AUTH_CLIENT_SECRET, and calls atoloan-backend,
+    # bank-finder and atoloans-auth with 5-minute tokens from Hydra's token endpoint.
+    # Unset secret = those calls fail (the target "unavailable"). AUTH_TOKEN_URL /
+    # AUTH_JWKS_URL only where the issuer URL isn't reachable from here. The old
+    # TOKEN_* / SERVICE_TOKEN / ACCEPT_SHARED_SERVICE_TOKEN variables are ignored.
+    auth_client_id: str = "dealer-hub"
+    auth_client_secret: str = ""
+    auth_token_url: str = ""
+    auth_jwks_url: str = ""
 
     # Base URL of the dealer-ui frontend, used to build the public
     # scan-landing link encoded in QR codes: {frontend_public_base_url}/d/{dealer_id}
@@ -78,21 +70,6 @@ class Settings(BaseSettings):
         case_sensitive=False,
         extra="ignore",
     )
-
-    @property
-    def inbound_service_tokens(self) -> dict[str, str]:
-        """Caller name -> the token it sends here."""
-        return {"bank-finder": self.token_from_bank_finder, "auth": self.token_from_auth}
-
-    @property
-    def backend_headers(self) -> dict[str, str]:
-        """For calls to atoloan-backend."""
-        return {"X-Service-Token": self.token_to_backend or self.service_token}
-
-    @property
-    def bank_finder_headers(self) -> dict[str, str]:
-        """For calls to atoloans-bank-finder."""
-        return {"X-Service-Token": self.token_to_bank_finder or self.service_token}
 
     @property
     def cors_origins_list(self) -> list[str]:

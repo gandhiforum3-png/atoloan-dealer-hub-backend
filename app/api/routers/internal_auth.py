@@ -1,7 +1,7 @@
 """
 Dealer sign-in checks for atoloans-auth, the only dealer login page once the
-gateway is in place. atoloans-auth calls these with its own token
-(TOKEN_FROM_AUTH); no other service, and not the shared SERVICE_TOKEN, may.
+gateway is in place. atoloans-auth calls these with its own service token
+(scope dealers:authenticate); no other service may.
 
 Dealer passwords stay here until dealer accounts are redesigned (several users
 per dealership, roles, a second factor: auth plan step 5).
@@ -15,11 +15,11 @@ from pydantic import BaseModel, EmailStr, Field, field_validator
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from app.core.dependencies import get_conn
-from app.core.security import require_caller
+from app.core.service_tokens import require_service
 from app.models.auth import DealerUserOut, _bcrypt_sized
 from app.services.auth_service import active_dealer, check_dealer_credentials
 
-router = APIRouter(prefix="/internal/auth", tags=["internal-auth"], dependencies=[Depends(require_caller("auth"))])
+router = APIRouter(prefix="/internal/auth", tags=["internal-auth"], dependencies=[Depends(require_service("dealers:authenticate", "atoloans-auth"))])
 
 
 class DealerLoginIn(BaseModel):

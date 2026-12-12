@@ -50,7 +50,7 @@ def _path(customer_id: int, suffix: str = "") -> str:
 
 async def _backend(method: str, path: str, **kwargs) -> dict:
     try:
-        return await backend_request(method, path, **kwargs)
+        return await backend_request(method, path, scopes=("customers:admin",), **kwargs)
     except BackendNotFoundError as exc:
         raise HTTPException(status_code=404, detail="customer not found") from exc
     except BackendUnavailableError as exc:

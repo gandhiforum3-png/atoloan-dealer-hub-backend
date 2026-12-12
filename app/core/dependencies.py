@@ -4,29 +4,22 @@ Shared FastAPI dependency injections.
 import logging
 from typing import AsyncGenerator
 
-from atoloans_auth_client import AuthError, AuthUnavailable, TokenVerifier
+from atoloans_auth_client import AuthError, AuthUnavailable
 from fastapi import Depends, HTTPException, Request
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from app.core.config import get_settings
+from app.core import service_tokens
 from app.db import get_engine
 from app.services.auth_client import end_dealer_sessions
 from app.models.auth import DealerUserOut
 from app.models.dealer_user_table import dealer_user_table
 
-settings = get_settings()
 logger = logging.getLogger(__name__)
-_verifier: TokenVerifier | None = None
 
 
-def token_verifier() -> TokenVerifier:
-    global _verifier
-    if _verifier is None:
-        if not settings.auth_issuer:
-            raise RuntimeError("AUTH_ISSUER must be set: dealers sign in through the gateway")
-        _verifier = TokenVerifier(issuer=settings.auth_issuer, audience=settings.auth_audience)
-    return _verifier
+def token_verifier():
+    return service_tokens.token_verifier()
 
 
 def _gateway_token(request: Request) -> str | None:
@@ -49,8 +42,11 @@ async def _dealer_from_gateway(request: Request) -> str:
         raise HTTPException(status_code=401, detail="invalid or expired session") from exc
     except AuthUnavailable as exc:
         raise HTTPException(status_code=503, detail="sign-in check unavailable") from exc
+    # typ "dealer": a service token (no typ) never signs a dealer in
     if principal.typ != "dealer" or not principal.dealer_id or principal.dealer_id != principal.sub:
         raise HTTPException(status_code=401, detail="invalid or expired session")
+    # Forwarded on calls made for this dealer (X-Dealer-Access-Token), this request only
+    service_tokens.remember_dealer_token(access_token)
     return principal.dealer_id
 
 _ALLOWED_WHILE_PASSWORD_CHANGE_REQUIRED = {"/auth/me", "/auth/change-password"}

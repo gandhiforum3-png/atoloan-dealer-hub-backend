@@ -13,6 +13,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from app.core.config import get_settings
+from app.core.service_tokens import BACKEND, ServiceAuthError, service_headers
 from app.models.bank import BankOut
 from app.models.bank_dealer_table import bank_dealer_table
 
@@ -34,10 +35,11 @@ class UnknownBankError(Exception):
 async def list_banks() -> list[BankOut]:
     url = f"{settings.atoloan_backend_base_url.rstrip('/')}/credit-unions"
     try:
+        headers = await service_headers(BACKEND, ("creditunions:read",), for_dealer=True)
         async with httpx.AsyncClient(timeout=5.0) as client:
-            response = await client.get(url, headers=settings.backend_headers)
+            response = await client.get(url, headers=headers)
             response.raise_for_status()
-    except httpx.HTTPError as exc:
+    except (httpx.HTTPError, ServiceAuthError) as exc:
         logger.exception("atoloan-backend bank lookup failed")
         raise BankNetworkUnavailableError(str(exc)) from exc
 

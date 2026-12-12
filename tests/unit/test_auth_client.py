@@ -9,7 +9,9 @@ import httpx
 import pytest
 
 from app.core.config import get_settings
+from app.core import service_tokens
 from app.services import auth_client
+from tests.tokens import FakeTokenSource
 
 settings = get_settings()
 _REAL_CLIENT = httpx.AsyncClient
@@ -19,7 +21,8 @@ def _fake_auth(monkeypatch, answer):
     seen = []
 
     def handler(request: httpx.Request) -> httpx.Response:
-        seen.append((request.method, str(request.url), request.headers.get("X-Service-Token")))
+        seen.append((request.method, str(request.url), request.headers.get("Authorization"),
+                     request.headers.get("X-Dealer-Access-Token")))
         if isinstance(answer, Exception):
             raise answer
         return httpx.Response(answer)
@@ -32,14 +35,19 @@ def _fake_auth(monkeypatch, answer):
 @pytest.fixture
 def configured(monkeypatch):
     monkeypatch.setattr(settings, "auth_service_url", "http://atoloans-auth.auth.svc/")
-    monkeypatch.setattr(settings, "token_to_auth", "dealer-hub-to-auth")
 
 
-def test_asks_atoloans_auth_with_its_own_token(monkeypatch, configured):
+def test_asks_atoloans_auth_with_its_service_token(monkeypatch, configured, token_source):
     seen = _fake_auth(monkeypatch, 204)
-    assert asyncio.run(auth_client.end_dealer_sessions("DLR-000007")) is True
+
+    async def run():
+        service_tokens.remember_dealer_token("an-admin-dealers-token")  # never forwarded here
+        return await auth_client.end_dealer_sessions("DLR-000007")
+
+    assert asyncio.run(run()) is True
     assert seen == [("POST", "http://atoloans-auth.auth.svc/internal/dealers/DLR-000007/revoke-sessions",
-                     "dealer-hub-to-auth")]
+                     "Bearer svc-token-for-atoloans-auth", None)]
+    assert token_source.asked == [("atoloans-auth", ("sessions:revoke",))]
 
 
 def test_skipped_without_auth_service_url(monkeypatch):
@@ -49,13 +57,13 @@ def test_skipped_without_auth_service_url(monkeypatch):
     assert seen == []
 
 
-def test_never_falls_back_to_the_shared_token(monkeypatch, caplog):
+def test_without_a_service_token_nothing_is_sent(monkeypatch, caplog):
     monkeypatch.setattr(settings, "auth_service_url", "http://auth")
-    monkeypatch.setattr(settings, "token_to_auth", "")
+    monkeypatch.setattr(service_tokens, "token_source", lambda: FakeTokenSource(error=ValueError("no secret")))
     seen = _fake_auth(monkeypatch, 204)
     assert asyncio.run(auth_client.end_dealer_sessions("DLR-000007")) is False
     assert seen == []
-    assert "TOKEN_TO_AUTH unset" in caplog.text
+    assert "no service token" in caplog.text
 
 
 @pytest.mark.parametrize("answer", [401, 503, httpx.ConnectError("down")])

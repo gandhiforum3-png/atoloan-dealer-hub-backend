@@ -54,7 +54,8 @@ Dealers sign in at atoloans-auth (Hydra) through the gateway, oauth2-proxy on
 dealer's row each time. This service has no sign-in or sign-out routes of its own:
 - `GET /auth/me`: the signed-in dealer;
 - `POST /auth/change-password`: also ends all of the dealer's sign-ins;
-- `/internal/auth/*`: atoloans-auth checks a dealer's password here (`TOKEN_FROM_AUTH`).
+- `/internal/auth/*`: atoloans-auth checks a dealer's password here (its service token,
+  scope `dealers:authenticate`).
 
 Locally, either:
 - run the stack from atoloans-auth's README (Hydra, atoloans-auth and the dealer
@@ -100,8 +101,36 @@ Admins are dealer accounts with `is_admin = true`. In the portal they get an
 
 Every admin action is written to the `admin_audit_log` table (actor, action, target).
 
+## Service tokens (auth plan step 4)
+
+Services call each other with 5-minute tokens from Hydra (client credentials), not shared
+secrets (`app/core/service_tokens.py`). dealer-hub is the Hydra client `dealer-hub`
+(`AUTH_CLIENT_ID`, `AUTH_CLIENT_SECRET`) and asks for one audience and only the scopes each
+call needs:
+
+| Call | Audience | Scope | Dealer's token |
+|---|---|---|---|
+| credit unions: list, rate sheet view, bank network | `atoloans-api` | `creditunions:read` | yes |
+| credit unions: approve, delete | `atoloans-api` | `creditunions:write` | yes |
+| rate sheet upload and confirm (`/ratesheetuploader`, `/update`) | `atoloans-api` | `ratesheets:upload` | yes |
+| loan applications and summaries | `atoloans-api` | `loanapplications:read` | yes |
+| customer admin (`/customers…`) | `atoloans-api` | `customers:admin` | yes |
+| ZIP lookup (`/validate-zipcode`, public) | none | none | no |
+| soft pull (`/findback`) | `atoloans-bank-finder` | `softpull:run` | yes |
+| credit report link | `atoloans-bank-finder` | `creditreports:read` | yes |
+| end a dealer's sessions | `atoloans-auth` | `sessions:revoke` | no |
+
+Calls made for a dealer also send the dealer's own access token in `X-Dealer-Access-Token`,
+so the target takes `dealer_id` and roles from a signed token. It is kept for the request only
+and never logged.
+
+Coming in: `/internal` takes only a service token (no `typ`, `sub` = client id) for
+audience `atoloans-dealer-api`: bank-finder with `banknetwork:read`, atoloans-auth with
+`dealers:authenticate` on `/internal/auth`. A dealer's token is refused there (403), and a
+service token never signs a dealer in. Each call is logged as `service call from <client>`.
+
 A password change, a reset, or a deactivation also ends every gateway sign-in of that dealer
-(their Hydra sessions), through atoloans-auth (`AUTH_SERVICE_URL`, `TOKEN_TO_AUTH`). It runs
+(their Hydra sessions), through atoloans-auth (`AUTH_SERVICE_URL`, scope `sessions:revoke`). It runs
 only after the change is committed. If atoloans-auth can't be reached, the change still
 stands and the failure is logged as an error: a deactivated dealer is refused anyway (the row
 is re-read every request), but a changed password leaves other browsers signed in until
