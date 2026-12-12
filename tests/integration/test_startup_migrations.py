@@ -5,7 +5,7 @@ import pytest
 from sqlalchemy import select, text
 
 from app.db import get_engine
-from app.models.dealer_user_table import DEALER_USER_COLUMN_MIGRATIONS, admin_audit_table
+from app.models.dealer_user_table import DEALER_USER_COLUMN_MIGRATIONS, SPLIT_DEALERSHIPS_MIGRATION, admin_audit_table
 
 
 @pytest.mark.asyncio
@@ -18,7 +18,7 @@ async def test_rerunning_migrations_does_not_lock_the_audit_log():
         async with engine.connect() as migrator:
             await migrator.begin()
             await migrator.execute(text("SET LOCAL lock_timeout = '500ms'"))
-            for stmt in DEALER_USER_COLUMN_MIGRATIONS:
+            for stmt in [SPLIT_DEALERSHIPS_MIGRATION, *DEALER_USER_COLUMN_MIGRATIONS]:
                 await migrator.execute(text(stmt))  # raises LockNotAvailable if it needs an exclusive lock
             await migrator.rollback()
         await reader.rollback()

@@ -10,7 +10,7 @@ from sqlalchemy import func
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from app.core.dependencies import get_conn, get_current_user
+from app.core.dependencies import get_conn, require_manager
 from app.core.security import rate_sheet_parse_quota
 from app.models.lender_submission_table import lender_submission_table
 from app.models.auth import DealerUserOut
@@ -35,7 +35,7 @@ MAX_RATE_SHEET_BYTES = 20 * 1024 * 1024
 @router.post("/upload")
 async def upload_rate_sheet(
     file: UploadFile = File(...),
-    current_user: DealerUserOut = Depends(get_current_user),
+    current_user: DealerUserOut = Depends(require_manager),
 ) -> dict:
     if file.content_type != "application/pdf" and not file.filename.lower().endswith(".pdf"):
         raise HTTPException(status_code=422, detail="only PDF rate sheets are supported")
@@ -58,7 +58,7 @@ async def upload_rate_sheet(
 @router.post("/confirm")
 async def confirm_rate_sheet(
     request: Request,
-    current_user: DealerUserOut = Depends(get_current_user),
+    current_user: DealerUserOut = Depends(require_manager),
     conn: AsyncConnection = Depends(get_conn),
 ) -> dict:
     """

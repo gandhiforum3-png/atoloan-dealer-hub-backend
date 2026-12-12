@@ -20,6 +20,7 @@ from app.core.dependencies import require_admin
 from app.db import get_engine
 from app.models.auth import DealerUserOut
 from app.models.dealer_user_table import admin_audit_table
+from app.services.audit_service import actor_columns
 from app.services.backend_client import BackendNotFoundError, BackendUnavailableError, backend_request
 
 router = APIRouter(prefix="/admin/customers", tags=["admin-customers"])
@@ -73,13 +74,13 @@ async def get_customer(customer_id: int, _admin: DealerUserOut = Depends(require
     return await _backend("GET", _path(customer_id))
 
 
-async def _start_audit(actor_id: str, action: str, customer_id: int, requested: dict) -> int:
+async def _start_audit(actor: DealerUserOut, action: str, customer_id: int, requested: dict) -> int:
     async with get_engine().begin() as conn:
         return (
             await conn.execute(
                 admin_audit_table.insert()
                 .values(
-                    actor_dealer_id=actor_id,
+                    **actor_columns(actor),
                     action=action,
                     target_type="customer",
                     target_id=str(customer_id),
@@ -97,7 +98,7 @@ async def _finish_audit(audit_id: int, details: dict) -> None:
 
 async def _audited(admin: DealerUserOut, action: str, customer_id: int, requested: dict, method: str, path: str, **kwargs):
     """Audit first, then call the backend. Returns (audit_id, result)."""
-    audit_id = await _start_audit(admin.dealer_id, action, customer_id, requested)
+    audit_id = await _start_audit(admin, action, customer_id, requested)
     try:
         result = await _backend(method, path, **kwargs)
     except HTTPException as exc:

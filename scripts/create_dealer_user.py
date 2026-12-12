@@ -1,5 +1,5 @@
 """
-One-off CLI to create a dealer_users row for local testing.
+One-off CLI to create a dealership and its owner (a dealer_users row, role owner).
 
 Usage:
     python -m scripts.create_dealer_user \
@@ -18,7 +18,7 @@ import asyncio
 from sqlalchemy import insert
 
 from app.db import get_engine
-from app.models.dealer_user_table import dealer_user_table, next_dealer_id
+from app.models.dealer_user_table import dealer_user_table, dealership_table, next_dealer_id, next_user_id
 from app.services.auth_service import hash_password
 
 
@@ -26,17 +26,20 @@ async def create_dealer_user(email: str, password: str, name: str, dealership: s
     engine = get_engine()
     async with engine.begin() as conn:
         dealer_id = await next_dealer_id(conn)
+        user_id = await next_user_id(conn)
+        await conn.execute(insert(dealership_table).values(dealer_id=dealer_id, dealership_name=dealership))
         await conn.execute(
             insert(dealer_user_table).values(
+                user_id=user_id,
                 dealer_id=dealer_id,
                 email=email.lower(),
                 password_hash=hash_password(password),
                 name=name,
-                dealership_name=dealership,
+                role="owner",
                 is_admin=is_admin,
             )
         )
-    print(f"Created {'admin' if is_admin else 'dealer'} user: {dealer_id} ({email})")
+    print(f"Created {'admin' if is_admin else 'dealership'} {dealer_id}, owner {user_id} ({email})")
 
 
 def main() -> None:

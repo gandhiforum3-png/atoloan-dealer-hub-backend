@@ -5,7 +5,7 @@ each dealer's own selected subset of those lenders.
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from app.core.dependencies import get_conn, get_current_user
+from app.core.dependencies import get_conn, require_manager
 from app.models.auth import DealerUserOut
 from app.models.bank import BankOut, DealerBankSelection
 from app.services.bank_network_service import (
@@ -21,7 +21,7 @@ router = APIRouter(prefix="/banks", tags=["banks"])
 
 @router.get("", response_model=list[BankOut])
 async def get_banks(
-    _current_user: DealerUserOut = Depends(get_current_user),
+    _current_user: DealerUserOut = Depends(require_manager),
 ) -> list[BankOut]:
     try:
         return await list_banks()
@@ -31,7 +31,7 @@ async def get_banks(
 
 @router.get("/network", response_model=list[BankOut])
 async def get_my_bank_network(
-    current_user: DealerUserOut = Depends(get_current_user),
+    current_user: DealerUserOut = Depends(require_manager),
     conn: AsyncConnection = Depends(get_conn),
 ) -> list[BankOut]:
     return await get_dealer_banks(conn, current_user.dealer_id)
@@ -40,7 +40,7 @@ async def get_my_bank_network(
 @router.post("/network", response_model=list[BankOut])
 async def update_my_bank_network(
     payload: DealerBankSelection,
-    current_user: DealerUserOut = Depends(get_current_user),
+    current_user: DealerUserOut = Depends(require_manager),
     conn: AsyncConnection = Depends(get_conn),
 ) -> list[BankOut]:
     try:

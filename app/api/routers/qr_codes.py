@@ -9,7 +9,7 @@ from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from app.core.dependencies import get_conn, get_current_user
+from app.core.dependencies import get_conn, require_manager
 from app.models.auth import DealerUserOut
 from app.models.qr_code import QRCodeLabelUpdate, QRCodeOut
 from app.models.qr_code_table import qr_code_table
@@ -36,7 +36,7 @@ def _to_out(row) -> QRCodeOut:
 
 @router.get("/me", response_model=QRCodeOut)
 async def get_my_qr_code(
-    current_user: DealerUserOut = Depends(get_current_user),
+    current_user: DealerUserOut = Depends(require_manager),
     conn: AsyncConnection = Depends(get_conn),
 ) -> QRCodeOut:
     row = (
@@ -52,7 +52,7 @@ async def get_my_qr_code(
 @router.post("", response_model=QRCodeOut)
 async def generate_qr_code(
     payload: QRCodeLabelUpdate | None = None,
-    current_user: DealerUserOut = Depends(get_current_user),
+    current_user: DealerUserOut = Depends(require_manager),
     conn: AsyncConnection = Depends(get_conn),
 ) -> QRCodeOut:
     """Create the dealer's QR code, or rotate its token if one already exists.
@@ -80,7 +80,7 @@ async def generate_qr_code(
 @router.patch("/me", response_model=QRCodeOut)
 async def update_qr_code_label(
     payload: QRCodeLabelUpdate,
-    current_user: DealerUserOut = Depends(get_current_user),
+    current_user: DealerUserOut = Depends(require_manager),
     conn: AsyncConnection = Depends(get_conn),
 ) -> QRCodeOut:
     """Rename the existing QR code without rotating its token/URL."""

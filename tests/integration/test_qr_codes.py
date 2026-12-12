@@ -61,7 +61,7 @@ async def test_scan_of_deactivated_dealer_returns_404(client, logged_in_dealer):
     from sqlalchemy import update
 
     from app.db import get_engine
-    from app.models.dealer_user_table import dealer_user_table
+    from app.models.dealer_user_table import dealership_table
 
     token = (await client.post("/qr-codes", json={"label": "Front desk"})).json()["token"]
     url, params = f"/public/dealers/{logged_in_dealer['dealer_id']}", {"code": token}
@@ -69,8 +69,8 @@ async def test_scan_of_deactivated_dealer_returns_404(client, logged_in_dealer):
 
     async with get_engine().begin() as conn:
         await conn.execute(
-            update(dealer_user_table)
-            .where(dealer_user_table.c.dealer_id == logged_in_dealer["dealer_id"])
+            update(dealership_table)
+            .where(dealership_table.c.dealer_id == logged_in_dealer["dealer_id"])
             .values(is_active=False)
         )
     assert (await client.get(url, params=params)).status_code == 404

@@ -1,5 +1,5 @@
 """
-The signed-in dealer: who they are, and changing their password. Signing in and out
+The signed-in dealership user: who they are, and changing their password. Signing in and out
 happens at atoloans-auth through the gateway (/oauth2/start, /oauth2/sign_out).
 """
 import logging
@@ -28,7 +28,7 @@ async def change_password(
     conn: AsyncConnection = Depends(get_conn),
 ) -> DealerUserOut:
     current_hash = await conn.scalar(
-        select(dealer_user_table.c.password_hash).where(dealer_user_table.c.dealer_id == current_user.dealer_id)
+        select(dealer_user_table.c.password_hash).where(dealer_user_table.c.user_id == current_user.user_id)
     )
     if not await run_in_threadpool(verify_password, payload.current_password, current_hash):
         raise HTTPException(status_code=401, detail="current password is incorrect")
@@ -38,11 +38,11 @@ async def change_password(
     new_hash = await run_in_threadpool(hash_password, payload.new_password)
     await conn.execute(
         update(dealer_user_table)
-        .where(dealer_user_table.c.dealer_id == current_user.dealer_id)
+        .where(dealer_user_table.c.user_id == current_user.user_id)
         .values(password_hash=new_hash, must_change_password=False)
     )
-    # Every gateway sign-in ends, this browser's too: the dealer signs in again
-    revoke.append(current_user.dealer_id)
+    # Every gateway sign-in of this user ends, this browser's too: they sign in again
+    revoke.append(current_user.user_id)
     return current_user.model_copy(update={"must_change_password": False})
 
 

@@ -4,15 +4,18 @@ from pydantic import BaseModel, EmailStr
 
 
 class DealerAdminOut(BaseModel):
+    """A dealership as admins see it: its own fields, and its owner's (the oldest owner)."""
     dealer_id: str
-    email: str
-    name: str
+    email: str  # the owner's
+    name: str  # the owner's
     dealership_name: str
-    is_admin: bool
-    is_active: bool
-    must_change_password: bool
+    is_admin: bool  # the owner's
+    is_active: bool  # the dealership's
+    must_change_password: bool  # the owner's
     created_at: datetime
-    last_login_at: datetime | None
+    last_login_at: datetime | None  # any of its users'
+    owner_user_id: str | None = None
+    user_count: int = 0
 
 
 class CreatedDealerOut(DealerAdminOut):

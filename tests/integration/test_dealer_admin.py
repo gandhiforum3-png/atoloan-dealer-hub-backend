@@ -7,6 +7,7 @@ from sqlalchemy import select, update
 
 from app.db import get_engine
 from app.models.dealer_user_table import admin_audit_table, dealer_user_table
+from tests.conftest import add_user, remove_dealership
 from tests.tokens import dealer_token, gateway_headers
 
 
@@ -54,7 +55,9 @@ async def test_reset_forces_password_change_and_is_audited(client, logged_in_dea
 
         # The dealer signs in (atoloans-auth checks the temporary password): only /auth/*
         # works until it's changed
-        client.headers.update(gateway_headers(dealer_token(target_id)))
+        owner_id = created.json()["owner_user_id"]
+        assert owner_id.startswith("USR-") and created.json()["user_count"] == 1
+        client.headers.update(gateway_headers(dealer_token(owner_id, target_id)))
         me = await client.get("/auth/me")
         assert me.json()["must_change_password"] is True
         assert (await client.get("/banks/network")).status_code == 403
@@ -68,17 +71,18 @@ async def test_reset_forces_password_change_and_is_audited(client, logged_in_dea
         async with get_engine().connect() as conn:
             rows = (
                 await conn.execute(
-                    select(admin_audit_table.c.action, admin_audit_table.c.actor_dealer_id).where(
+                    select(admin_audit_table.c.action, admin_audit_table.c.actor_dealer_id,
+                           admin_audit_table.c.actor_user_id).where(
                         admin_audit_table.c.target_type == "dealer", admin_audit_table.c.target_id == target_id
                     )
                 )
             ).all()
         assert {r.action for r in rows} == {"create_dealer", "reset_password"}
-        assert {r.actor_dealer_id for r in rows} == {logged_in_dealer["dealer_id"]}
+        assert {(r.actor_dealer_id, r.actor_user_id) for r in rows} == {(logged_in_dealer["dealer_id"], logged_in_dealer["user_id"])}
     finally:
         async with get_engine().begin() as conn:
             await conn.execute(admin_audit_table.delete().where(admin_audit_table.c.target_id == target_id))
-            await conn.execute(dealer_user_table.delete().where(dealer_user_table.c.dealer_id == target_id))
+        await remove_dealership(target_id)
 
 
 @pytest.mark.asyncio
@@ -101,3 +105,26 @@ async def test_admin_can_grant_but_not_drop_own_admin(client, logged_in_dealer):
     await _set(logged_in_dealer["dealer_id"], is_admin=True)
     response = await client.patch(f"/admin/dealers/{logged_in_dealer['dealer_id']}", json={"is_admin": False})
     assert response.status_code == 422
+
+
+@pytest.mark.asyncio
+async def test_dealer_list_shows_the_owner_and_user_count(client, logged_in_dealer):
+    await _set(logged_in_dealer["dealer_id"], is_admin=True)
+    await add_user(logged_in_dealer["dealer_id"], "staff")
+    rows = {r["dealer_id"]: r for r in (await client.get("/admin/dealers")).json()}
+    mine = rows[logged_in_dealer["dealer_id"]]
+    assert mine["owner_user_id"] == logged_in_dealer["user_id"]
+    assert mine["email"] == logged_in_dealer["email"] and mine["user_count"] == 2
+
+
+@pytest.mark.asyncio
+async def test_a_closed_dealership_signs_out_every_user(client, logged_in_dealer):
+    await _set(logged_in_dealer["dealer_id"], is_admin=True)
+    created = (await client.post("/admin/dealers", json={"email": "closing@example.com", "name": "C", "dealership_name": "C Auto"})).json()
+    try:
+        staff = await add_user(created["dealer_id"], "staff")
+        assert (await client.patch(f"/admin/dealers/{created['dealer_id']}", json={"is_active": False})).status_code == 200
+        client.headers.update(gateway_headers(dealer_token(staff["user_id"], staff["dealer_id"])))
+        assert (await client.get("/auth/me")).status_code == 401
+    finally:
+        await remove_dealership(created["dealer_id"])
