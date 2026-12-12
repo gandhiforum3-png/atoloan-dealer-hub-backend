@@ -38,6 +38,18 @@ def dealer_token(user_id, dealer_id=None, typ="dealer", aud="atoloans-dealer-api
                       key, algorithm="ES256", headers={"kid": "k1"})
 
 
+def staff_verifier(state: dict | None = None) -> TokenVerifier:
+    return TokenVerifier(issuer=ISSUER, audience="atoloans-admin-api", transport=jwks_transport(state))
+
+
+def staff_token(staff_id="STF-000001", typ="staff", roles=("staff",), aud="atoloans-admin-api", key=KEY, **extra) -> str:
+    """An Atoloan staff member's access token for the admin site (auth plan step 5c)."""
+    now = int(time.time())
+    claims = {"iss": ISSUER, "aud": [aud], "sub": staff_id, "client_id": "staff-web", "iat": now, "exp": now + 300,
+              "jti": uuid.uuid4().hex, "typ": typ, "roles": list(roles), "email": f"{staff_id.lower()}@atoloan.test", **extra}
+    return jwt.encode(claims, key, algorithm="ES256", headers={"kid": "k1"})
+
+
 def user_token(user: dict, **kw) -> str:
     """The token for a user dict from the conftest fixtures (user_id, dealer_id)."""
     return dealer_token(user["user_id"], user["dealer_id"], **kw)

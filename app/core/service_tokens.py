@@ -8,12 +8,13 @@ from that client with that scope, so a dealer's token never passes for one, and 
 dealer routes refuse service tokens (they require typ "dealer").
 
 Outbound: dealer-hub is the Hydra client AUTH_CLIENT_ID (dealer-hub) with
-AUTH_CLIENT_SECRET. `service_headers(audience, scopes, for_dealer=...)` gets a 5-minute
+AUTH_CLIENT_SECRET. `service_headers(audience, scopes, for_person=...)` gets a 5-minute
 token for one target and only the scopes that call needs. A call made for the signed-in
-dealer also forwards the dealer's own access token in X-Dealer-Access-Token, so the
-target takes dealer_id and roles from a signed token rather than from dealer-hub's word.
-That token is remembered for the current request only (a contextvar set where the
-dealer's token is verified) and never logged.
+person also forwards their own access token, so the target learns who is acting from a
+signed token rather than from dealer-hub's word: a dealer's in X-Dealer-Access-Token, an
+Atoloan staff member's (on /admin, auth plan step 5c) in X-Staff-Access-Token. That
+token is remembered for the current request only (a contextvar set where it is
+verified) and never logged.
 """
 import logging
 from contextvars import ContextVar
@@ -28,17 +29,19 @@ from app.core.config import get_settings
 logger = logging.getLogger(__name__)
 
 DEALER_HEADER = "X-Dealer-Access-Token"
+STAFF_HEADER = "X-Staff-Access-Token"
 
 BACKEND = "atoloans-api"
 BANK_FINDER = "atoloans-bank-finder"
 AUTH = "atoloans-auth"
 
 _dealer_token: ContextVar[str | None] = ContextVar("dealer_access_token", default=None)
+_staff_token: ContextVar[str | None] = ContextVar("staff_access_token", default=None)
 
 
 class ServiceAuthError(Exception):
     """No token for an outbound call: AUTH_CLIENT_SECRET unset, Hydra unreachable or
-    refusing this client, or a dealer call made outside a dealer's request."""
+    refusing this client, or a call for a person made outside a signed-in request."""
 
 
 @lru_cache
@@ -48,6 +51,16 @@ def token_verifier() -> TokenVerifier:
     if not settings.auth_issuer:
         raise RuntimeError("AUTH_ISSUER must be set: dealers sign in through the gateway")
     return TokenVerifier(issuer=settings.auth_issuer, audience=settings.auth_audience,
+                         jwks_url=settings.auth_jwks_url or None)
+
+
+@lru_cache
+def staff_verifier() -> TokenVerifier:
+    """Checks Atoloan staff members' tokens on /admin (audience atoloans-admin-api)."""
+    settings = get_settings()
+    if not settings.auth_issuer:
+        raise RuntimeError("AUTH_ISSUER must be set: staff sign in through the gateway")
+    return TokenVerifier(issuer=settings.auth_issuer, audience=settings.auth_staff_audience,
                          jwks_url=settings.auth_jwks_url or None)
 
 
@@ -64,15 +77,24 @@ def remember_dealer_token(token: str) -> None:
     _dealer_token.set(token)
 
 
-async def service_headers(audience: str, scopes: tuple[str, ...], *, for_dealer: bool) -> dict[str, str]:
-    """Authorization for one outbound call; with for_dealer, the dealer's own token too."""
+def remember_staff_token(token: str) -> None:
+    """The verified access token of the staff member this request is for."""
+    _staff_token.set(token)
+
+
+async def service_headers(audience: str, scopes: tuple[str, ...], *, for_person: bool) -> dict[str, str]:
+    """Authorization for one outbound call; with for_person, the signed-in dealer's or
+    staff member's own token too (a request is only ever one of them)."""
     headers: dict[str, str] = {}
-    if for_dealer:
-        dealer_token = _dealer_token.get()
-        if not dealer_token:
-            # A bug, not a dealer's mistake: every dealer call runs inside a dealer's request
-            raise ServiceAuthError("no signed-in dealer for a call made on a dealer's behalf")
-        headers[DEALER_HEADER] = dealer_token
+    if for_person:
+        dealer_token, staff_token = _dealer_token.get(), _staff_token.get()
+        if dealer_token:
+            headers[DEALER_HEADER] = dealer_token
+        elif staff_token:
+            headers[STAFF_HEADER] = staff_token
+        else:
+            # A bug, not a user's mistake: every such call runs inside a signed-in request
+            raise ServiceAuthError("no signed-in person for a call made on someone's behalf")
     try:
         headers.update(await token_source().headers(audience, scopes))
     except (ServiceTokenError, ValueError) as exc:

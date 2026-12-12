@@ -38,7 +38,7 @@ def temporary_password() -> str:
 def _owner():
     """The dealership's owner row (oldest owner), as a LATERAL subquery."""
     return (
-        select(users.c.user_id, users.c.email, users.c.name, users.c.is_admin, users.c.must_change_password)
+        select(users.c.user_id, users.c.email, users.c.name, users.c.must_change_password)
         .where(users.c.dealer_id == dealerships.c.dealer_id, users.c.role == "owner")
         .order_by(users.c.created_at, users.c.user_id)
         .limit(1)
@@ -61,7 +61,6 @@ def _dealer_rows():
         owner.c.user_id.label("owner_user_id"),
         func.coalesce(owner.c.email, "").label("email"),
         func.coalesce(owner.c.name, "").label("name"),
-        func.coalesce(owner.c.is_admin, False).label("is_admin"),
         func.coalesce(owner.c.must_change_password, False).label("must_change_password"),
         stats.c.user_count,
         stats.c.last_login_at,
@@ -104,14 +103,13 @@ async def create_dealer(conn: AsyncConnection, payload: CreateDealerRequest, act
                     password_hash=password_hash,
                     name=payload.name,
                     role="owner",
-                    is_admin=payload.is_admin,
                     must_change_password=True,
                 )
             )
     except IntegrityError as exc:
         raise DuplicateEmailError(payload.email) from exc
     await _audit(conn, actor, "create_dealer", dealer_id,
-                 {"email": payload.email.lower(), "is_admin": payload.is_admin, "owner_user_id": user_id})
+                 {"email": payload.email.lower(), "owner_user_id": user_id})
     return {**await _dealer(conn, dealer_id), "temporary_password": password}
 
 
@@ -120,12 +118,12 @@ async def dealership_user_ids(conn: AsyncConnection, dealer_id: str) -> list[str
 
 
 async def update_dealer(conn: AsyncConnection, dealer_id: str, payload: UpdateDealerRequest, actor: Actor) -> dict | None:
-    """None if there is no such dealership. Owner fields (name, email, is_admin) need an owner."""
+    """None if there is no such dealership. Owner fields (name, email) need an owner."""
     changes = payload.model_dump(exclude_unset=True)
     if "email" in changes:
         changes["email"] = changes["email"].lower()
     dealership_changes = {k: changes[k] for k in ("dealership_name", "is_active") if k in changes}
-    owner_changes = {k: changes[k] for k in ("name", "email", "is_admin") if k in changes}
+    owner_changes = {k: changes[k] for k in ("name", "email") if k in changes}
 
     current = await _dealer(conn, dealer_id)
     if current is None:

@@ -5,12 +5,13 @@ at the backend_request seam; our own tables (submissions, audit, networks) are r
 from datetime import datetime, timezone
 
 import pytest
-from sqlalchemy import select, update
+from sqlalchemy import select
 
 from app.db import get_engine
 from app.models.bank_dealer_table import bank_dealer_table
-from app.models.dealer_user_table import admin_audit_table, dealer_user_table
+from app.models.dealer_user_table import admin_audit_table
 from app.models.lender_submission_table import lender_submission_table
+from tests.conftest import STAFF_ID, sign_in_staff
 
 
 class FakeBackend:
@@ -42,10 +43,10 @@ class FakeBackend:
 
 @pytest.fixture
 async def admin(client, logged_in_dealer, monkeypatch):
+    """A staff member on the admin site; logged_in_dealer is only the dealership that
+    submitted lender 902."""
+    sign_in_staff(client)
     async with get_engine().begin() as conn:
-        await conn.execute(
-            update(dealer_user_table).where(dealer_user_table.c.dealer_id == logged_in_dealer["dealer_id"]).values(is_admin=True)
-        )
         await conn.execute(
             lender_submission_table.insert().values(
                 bank_id=902, dealer_id=logged_in_dealer["dealer_id"], submitted_at=datetime(2026, 1, 1, tzinfo=timezone.utc)
@@ -58,14 +59,15 @@ async def admin(client, logged_in_dealer, monkeypatch):
     yield {**logged_in_dealer, "backend": fake}
     async with get_engine().begin() as conn:
         await conn.execute(lender_submission_table.delete().where(lender_submission_table.c.bank_id.in_([901, 902])))
-        await conn.execute(admin_audit_table.delete().where(admin_audit_table.c.actor_dealer_id == logged_in_dealer["dealer_id"]))
+        await conn.execute(admin_audit_table.delete().where(admin_audit_table.c.actor_staff_id == STAFF_ID))
 
 
 @pytest.mark.asyncio
-async def test_lender_routes_require_admin(client, logged_in_dealer):
+async def test_lender_routes_require_staff(client, logged_in_dealer):
+    # A dealer's token (even an owner's) is for another audience: 401, never a staff route
     for method, path in [("get", "/admin/lenders"), ("get", "/admin/lenders/1"), ("delete", "/admin/lenders/1"), ("get", "/admin/applications")]:
-        assert (await getattr(client, method)(path)).status_code == 403
-    assert (await client.post("/admin/lenders/1/approval", json={"status": "approved"})).status_code == 403
+        assert (await getattr(client, method)(path)).status_code == 401
+    assert (await client.post("/admin/lenders/1/approval", json={"status": "approved"})).status_code == 401
 
 
 @pytest.mark.asyncio
@@ -126,5 +128,5 @@ async def test_customer_search_is_passed_to_backend(client, admin):
 
 
 @pytest.mark.asyncio
-async def test_customer_search_is_admin_only(client, logged_in_dealer):
-    assert (await client.get("/admin/applications", params={"q": "jane"})).status_code == 403
+async def test_customer_search_is_staff_only(client, logged_in_dealer):
+    assert (await client.get("/admin/applications", params={"q": "jane"})).status_code == 401

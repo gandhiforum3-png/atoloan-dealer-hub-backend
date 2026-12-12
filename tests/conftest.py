@@ -20,7 +20,7 @@ from app.models.dealer_user_table import dealer_user_table, dealership_table, ne
 from app.services.auth_service import hash_password
 import app.core.dependencies as deps
 import app.core.service_tokens as service_tokens
-from tests.tokens import FakeTokenSource, gateway_headers, user_token, verifier
+from tests.tokens import FakeTokenSource, gateway_headers, staff_token, staff_verifier, user_token, verifier
 
 
 async def _migrate_test_db() -> None:
@@ -40,6 +40,14 @@ def _gateway_keys(monkeypatch):
     test_verifier = verifier()
     monkeypatch.setattr(deps, "token_verifier", lambda: test_verifier)
     monkeypatch.setattr(service_tokens, "token_verifier", lambda: test_verifier)
+
+
+@pytest.fixture(autouse=True)
+def _staff_keys(monkeypatch):
+    """Staff tokens (admin audience) are checked against the same test key."""
+    test_verifier = staff_verifier()
+    monkeypatch.setattr(deps, "staff_verifier", lambda: test_verifier)
+    monkeypatch.setattr(service_tokens, "staff_verifier", lambda: test_verifier)
 
 
 @pytest.fixture(autouse=True)
@@ -98,3 +106,18 @@ async def logged_in_dealer(client):
     sign_in(client, user)
     yield user
     await remove_dealership(user["dealer_id"])
+
+
+STAFF_ID = "STF-000001"
+
+
+def sign_in_staff(client, staff_id: str = STAFF_ID) -> None:
+    """An Atoloan staff member signed in through the admin site's gateway (step 5c)."""
+    client.headers.update(gateway_headers(staff_token(staff_id)))
+
+
+@pytest.fixture
+async def staff_client(client):
+    """The client, signed in as a staff member (no dealership)."""
+    sign_in_staff(client)
+    return client

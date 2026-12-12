@@ -10,8 +10,8 @@ from pydantic import BaseModel
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from app.core.dependencies import get_conn, require_admin
-from app.models.auth import DealerUserOut
+from app.core.dependencies import get_conn, require_staff
+from app.models.staff import StaffPrincipal
 from app.models.bank_dealer_table import bank_dealer_table
 from app.models.dealer_user_table import dealership_table
 from app.models.lender_submission_table import lender_submission_table
@@ -91,7 +91,7 @@ async def _lender_or_404(conn: AsyncConnection, bank_id: int) -> dict:
 
 @router.get("/lenders")
 async def get_lenders(
-    _admin: DealerUserOut = Depends(require_admin),
+    _admin: StaffPrincipal = Depends(require_staff),
     conn: AsyncConnection = Depends(get_conn),
 ) -> list[dict]:
     return await _lenders(conn)
@@ -100,7 +100,7 @@ async def get_lenders(
 @router.get("/lenders/{bank_id}")
 async def get_lender(
     bank_id: int,
-    _admin: DealerUserOut = Depends(require_admin),
+    _admin: StaffPrincipal = Depends(require_staff),
     conn: AsyncConnection = Depends(get_conn),
 ) -> dict:
     lender = await _lender_or_404(conn, bank_id)
@@ -117,7 +117,7 @@ async def get_lender(
 async def set_lender_approval(
     bank_id: int,
     payload: ApprovalRequest,
-    admin: DealerUserOut = Depends(require_admin),
+    admin: StaffPrincipal = Depends(require_staff),
     conn: AsyncConnection = Depends(get_conn),
 ) -> dict:
     lender = await _lender_or_404(conn, bank_id)
@@ -139,7 +139,7 @@ async def set_lender_approval(
 @router.delete("/lenders/{bank_id}")
 async def reject_lender(
     bank_id: int,
-    admin: DealerUserOut = Depends(require_admin),
+    admin: StaffPrincipal = Depends(require_staff),
     conn: AsyncConnection = Depends(get_conn),
 ) -> dict:
     """Reject a pending submission: removes the lender and its rate sheet.
@@ -179,7 +179,7 @@ async def get_all_applications(
     q: str | None = Query(None, max_length=100),
     limit: int = Query(50, ge=1, le=200),
     offset: int = Query(0, ge=0),
-    _admin: DealerUserOut = Depends(require_admin),
+    _admin: StaffPrincipal = Depends(require_staff),
     conn: AsyncConnection = Depends(get_conn),
 ) -> dict:
     try:
@@ -197,7 +197,7 @@ async def get_all_applications(
 async def get_all_applications_summary(
     dealer_id: str | None = None,
     q: str | None = Query(None, max_length=100),
-    _admin: DealerUserOut = Depends(require_admin),
+    _admin: StaffPrincipal = Depends(require_staff),
 ) -> dict:
     try:
         return await all_applications_summary(dealer_id, q)

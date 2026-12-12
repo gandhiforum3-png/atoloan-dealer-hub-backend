@@ -4,8 +4,8 @@ Dealerships and their users (auth plan step 5a).
   dealerships   one row per dealership: dealer_id "DLR-######", the id every other table,
                 service and token uses for the dealership's data.
   dealer_users  the people who sign in: user_id "USR-######", several per dealership,
-                each with a role (owner ⊃ manager ⊃ staff). is_admin marks Atoloan staff
-                until they get their own sign-in (step 5c).
+                each with a role (owner ⊃ manager ⊃ staff). Atoloan staff are not dealer
+                users: since step 5c they have their own accounts in atoloans-auth.
 
 migrate() turns the old one-row-per-dealer dealer_users into these, once (see below).
 """
@@ -61,7 +61,8 @@ dealer_user_table = Table(
     Column("role", String(10), nullable=False),
     Column("created_at", DateTime(timezone=True), nullable=False, server_default=func.now()),
     Column("last_login_at", DateTime(timezone=True), nullable=True),
-    # Atoloan staff, until step 5c gives them their own sign-in
+    # Unused since step 5c (staff sign in with their own accounts). Kept until the staff
+    # import has run (scripts/legacy_admins.py lists who had it); a later migration drops it.
     Column("is_admin", Boolean, nullable=False, server_default=false()),
     Column("is_active", Boolean, nullable=False, server_default=true()),
     # Set when the account is created or its password reset by someone else: the
@@ -76,9 +77,11 @@ admin_audit_table = Table(
     "admin_audit_log",
     metadata,
     Column("id", Integer, primary_key=True, autoincrement=True),
-    # The acting user's dealership (kept for old rows) and, since step 5a, the user
-    Column("actor_dealer_id", String(20), nullable=False),
+    # Who acted: a dealership user (their dealership and, since step 5a, the user) or, since
+    # step 5c, an Atoloan staff member (actor_staff_id, no dealership)
+    Column("actor_dealer_id", String(20), nullable=True),
     Column("actor_user_id", String(20), nullable=True),
+    Column("actor_staff_id", String(20), nullable=True),
     Column("action", String(50), nullable=False),
     Column("target_type", String(20), nullable=False),  # "dealer" | "user" | "lender" | "customer"
     Column("target_id", String(320), nullable=False),  # customer targets are emails
@@ -88,6 +91,21 @@ admin_audit_table = Table(
 
 # create_all() doesn't add columns to existing tables — these do, idempotently.
 DEALER_USER_COLUMN_MIGRATIONS = [
+    # Step 5c: staff act on /admin; they have no dealership. Guarded like the others.
+    """
+    DO $$
+    BEGIN
+        IF NOT EXISTS (SELECT 1 FROM information_schema.columns
+                       WHERE table_schema = current_schema() AND table_name = 'admin_audit_log' AND column_name = 'actor_staff_id') THEN
+            ALTER TABLE admin_audit_log ADD COLUMN actor_staff_id VARCHAR(20);
+        END IF;
+        IF EXISTS (SELECT 1 FROM information_schema.columns
+                   WHERE table_schema = current_schema() AND table_name = 'admin_audit_log'
+                     AND column_name = 'actor_dealer_id' AND is_nullable = 'NO') THEN
+            ALTER TABLE admin_audit_log ALTER COLUMN actor_dealer_id DROP NOT NULL;
+        END IF;
+    END $$
+    """,
     # Guarded: even ADD COLUMN IF NOT EXISTS takes an ACCESS EXCLUSIVE lock on every boot
     """
     DO $$

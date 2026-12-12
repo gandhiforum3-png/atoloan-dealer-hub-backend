@@ -11,7 +11,7 @@ from app.core.security import login_throttle
 from app.db import get_engine
 from app.models.dealer_user_table import admin_audit_table, dealer_user_table, dealership_table
 from app.services import auth_client
-from tests.conftest import add_dealership, add_user, remove_dealership, sign_in
+from tests.conftest import STAFF_ID, add_dealership, add_user, remove_dealership, sign_in, sign_in_staff
 from tests.tokens import bearer, service_token
 
 AUTH = bearer(service_token("atoloans-auth", ["dealers:authenticate"]))
@@ -65,9 +65,9 @@ async def _set(table, key, value, **values):
         await conn.execute(update(table).where(key == value).values(**values))
 
 
-async def _audit(action):
+async def _audit(action, actor=admin_audit_table.c.actor_user_id):
     async with get_engine().connect() as conn:
-        return (await conn.execute(select(admin_audit_table.c.actor_user_id, admin_audit_table.c.target_id,
+        return (await conn.execute(select(actor, admin_audit_table.c.target_id,
                                           admin_audit_table.c.details).where(admin_audit_table.c.action == action))).all()
 
 
@@ -212,7 +212,7 @@ async def test_reset_unavailable_is_503_and_not_recorded(client, logged_in_deale
 
 
 async def test_admin_sees_and_resets_the_owners_passkeys(client, logged_in_dealer, passkeys):
-    await _set(dealer_user_table, dealer_user_table.c.user_id, logged_in_dealer["user_id"], is_admin=True)
+    sign_in_staff(client)
     target = await add_dealership()
     try:
         await add_user(target["dealer_id"], "owner")  # a newer owner: the oldest is the target
@@ -225,19 +225,20 @@ async def test_admin_sees_and_resets_the_owners_passkeys(client, logged_in_deale
         resp = await client.post(f"/admin/dealers/{target['dealer_id']}/reset-passkeys")
         assert resp.status_code == 204
         assert passkeys["reset"] == [target["user_id"]]
-        assert await _audit("reset_passkeys") == [(logged_in_dealer["user_id"], target["dealer_id"], {"user_id": target["user_id"]})]
+        assert await _audit("reset_passkeys", admin_audit_table.c.actor_staff_id) == [
+            (STAFF_ID, target["dealer_id"], {"user_id": target["user_id"]})]
         assert (await client.post("/admin/dealers/DLR-999999/reset-passkeys")).status_code == 404
     finally:
         await remove_dealership(target["dealer_id"])
 
 
 async def test_admin_list_loads_when_atoloans_auth_cant_say(client, logged_in_dealer, passkeys):
-    await _set(dealer_user_table, dealer_user_table.c.user_id, logged_in_dealer["user_id"], is_admin=True)
+    sign_in_staff(client)
     passkeys["status"] = None
     rows = (await client.get("/admin/dealers")).json()
     assert rows and {(r["owner_passkeys"], r["owner_passkey_deadline"]) for r in rows} == {(None, None)}
 
 
-async def test_non_admins_cant_reset_owners_passkeys(client, logged_in_dealer, passkeys):
-    assert (await client.post(f"/admin/dealers/{logged_in_dealer['dealer_id']}/reset-passkeys")).status_code == 403
+async def test_dealers_cant_reset_owners_passkeys(client, logged_in_dealer, passkeys):
+    assert (await client.post(f"/admin/dealers/{logged_in_dealer['dealer_id']}/reset-passkeys")).status_code == 401
     assert passkeys["reset"] == []

@@ -9,7 +9,6 @@ class DealerAdminOut(BaseModel):
     email: str  # the owner's
     name: str  # the owner's
     dealership_name: str
-    is_admin: bool  # the owner's
     is_active: bool  # the dealership's
     must_change_password: bool  # the owner's
     created_at: datetime
@@ -30,7 +29,6 @@ class CreateDealerRequest(BaseModel):
     email: EmailStr
     name: str
     dealership_name: str
-    is_admin: bool = False
 
 
 class UpdateDealerRequest(BaseModel):
@@ -38,7 +36,6 @@ class UpdateDealerRequest(BaseModel):
     dealership_name: str | None = None
     email: EmailStr | None = None
     is_active: bool | None = None
-    is_admin: bool | None = None
 
 
 class ResetPasswordOut(BaseModel):

@@ -39,5 +39,4 @@ class DealerUserOut(BaseModel):
     name: str
     dealership_name: str
     role: str  # owner | manager | staff
-    is_admin: bool = False
     must_change_password: bool = False

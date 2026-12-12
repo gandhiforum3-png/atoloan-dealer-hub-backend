@@ -35,7 +35,7 @@ class UnknownBankError(Exception):
 async def list_banks() -> list[BankOut]:
     url = f"{settings.atoloan_backend_base_url.rstrip('/')}/credit-unions"
     try:
-        headers = await service_headers(BACKEND, ("creditunions:read",), for_dealer=True)
+        headers = await service_headers(BACKEND, ("creditunions:read",), for_person=True)
         async with httpx.AsyncClient(timeout=5.0) as client:
             response = await client.get(url, headers=headers)
             response.raise_for_status()

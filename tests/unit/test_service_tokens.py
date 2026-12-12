@@ -64,6 +64,40 @@ def test_dealer_calls_send_a_scoped_service_token_and_the_dealers_token(monkeypa
     assert "x-service-token" not in headers
 
 
+STAFF = "staff-access-token-value"
+
+
+def _sent_as_staff(monkeypatch, module, call):
+    """Run `call` as if inside a staff member's request on the admin site (step 5c)."""
+    seen = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.update(request.headers)
+        return httpx.Response(200, json={"applications": [], "total": 0, "credit_unions": []})
+
+    monkeypatch.setattr(module.httpx, "AsyncClient", lambda **kw: _REAL_CLIENT(transport=httpx.MockTransport(handler), **kw))
+
+    async def run():
+        service_tokens.remember_staff_token(STAFF)
+        await call()
+
+    asyncio.run(run())
+    return seen
+
+
+@pytest.mark.parametrize("call,scopes", [
+    (lambda: backend_client.backend_request("GET", "/customers", scopes=("customers:admin",)), ("customers:admin",)),
+    (lambda: applications_service.all_applications_summary(None), ("loanapplications:read",)),
+    (lambda: backend_client.backend_request("POST", "/credit-unions/1/approval", scopes=("creditunions:write",)),
+     ("creditunions:write",)),
+])
+def test_staff_calls_forward_the_staff_members_token(monkeypatch, token_source, call, scopes):
+    headers = _sent_as_staff(monkeypatch, backend_client, call)
+    assert token_source.asked == [("atoloans-api", scopes)]
+    assert headers["x-staff-access-token"] == STAFF
+    assert "x-dealer-access-token" not in headers
+
+
 def test_a_public_backend_route_gets_no_token(monkeypatch, token_source):
     headers = _sent(monkeypatch, backend_client, lambda: backend_client.backend_request("POST", "/validate-zipcode", scopes=()))
     assert token_source.asked == [] and "authorization" not in headers and "x-dealer-access-token" not in headers

@@ -16,9 +16,9 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import update
 
-from app.core.dependencies import require_admin
+from app.core.dependencies import require_staff
 from app.db import get_engine
-from app.models.auth import DealerUserOut
+from app.models.staff import StaffPrincipal
 from app.models.dealer_user_table import admin_audit_table
 from app.services.audit_service import actor_columns
 from app.services.backend_client import BackendNotFoundError, BackendUnavailableError, backend_request
@@ -63,18 +63,18 @@ async def list_customers(
     q: str | None = Query(None, max_length=100),
     limit: int = Query(50, ge=1, le=200),
     offset: int = Query(0, ge=0),
-    _admin: DealerUserOut = Depends(require_admin),
+    _admin: StaffPrincipal = Depends(require_staff),
 ) -> dict:
     params = {"limit": limit, "offset": offset, **({"q": q} if q else {})}
     return await _backend("GET", "/customers", params=params)
 
 
 @router.get("/{customer_id}")
-async def get_customer(customer_id: int, _admin: DealerUserOut = Depends(require_admin)) -> dict:
+async def get_customer(customer_id: int, _admin: StaffPrincipal = Depends(require_staff)) -> dict:
     return await _backend("GET", _path(customer_id))
 
 
-async def _start_audit(actor: DealerUserOut, action: str, customer_id: int, requested: dict) -> int:
+async def _start_audit(actor: StaffPrincipal, action: str, customer_id: int, requested: dict) -> int:
     async with get_engine().begin() as conn:
         return (
             await conn.execute(
@@ -96,7 +96,7 @@ async def _finish_audit(audit_id: int, details: dict) -> None:
         await conn.execute(update(admin_audit_table).where(admin_audit_table.c.id == audit_id).values(details=details))
 
 
-async def _audited(admin: DealerUserOut, action: str, customer_id: int, requested: dict, method: str, path: str, **kwargs):
+async def _audited(admin: StaffPrincipal, action: str, customer_id: int, requested: dict, method: str, path: str, **kwargs):
     """Audit first, then call the backend. Returns (audit_id, result)."""
     audit_id = await _start_audit(admin, action, customer_id, requested)
     try:
@@ -110,7 +110,7 @@ async def _audited(admin: DealerUserOut, action: str, customer_id: int, requeste
 
 
 @router.patch("/{customer_id}")
-async def update_customer(customer_id: int, changes: CustomerUpdate, admin: DealerUserOut = Depends(require_admin)) -> dict:
+async def update_customer(customer_id: int, changes: CustomerUpdate, admin: StaffPrincipal = Depends(require_staff)) -> dict:
     requested = changes.model_dump(exclude_none=True)
     if not requested:
         raise HTTPException(status_code=422, detail="nothing to change")
@@ -129,7 +129,7 @@ async def update_customer(customer_id: int, changes: CustomerUpdate, admin: Deal
 
 
 @router.post("/{customer_id}/status")
-async def set_customer_status(customer_id: int, payload: StatusIn, admin: DealerUserOut = Depends(require_admin)) -> dict:
+async def set_customer_status(customer_id: int, payload: StatusIn, admin: StaffPrincipal = Depends(require_staff)) -> dict:
     action = "disable_customer" if payload.status == "disabled" else "enable_customer"
     requested = {"status": payload.status}
     audit_id, result = await _audited(
@@ -146,7 +146,7 @@ async def set_customer_status(customer_id: int, payload: StatusIn, admin: Dealer
 
 
 @router.post("/{customer_id}/close")
-async def close_customer(customer_id: int, admin: DealerUserOut = Depends(require_admin)) -> dict:
+async def close_customer(customer_id: int, admin: StaffPrincipal = Depends(require_staff)) -> dict:
     audit_id, result = await _audited(admin, "close_customer", customer_id, {}, "POST", _path(customer_id, "/close"))
     await _finish_audit(audit_id, {"outcome": "done", "email": result["email"], "requested": {}})
     return result

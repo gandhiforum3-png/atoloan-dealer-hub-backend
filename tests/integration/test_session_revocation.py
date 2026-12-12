@@ -9,7 +9,7 @@ from sqlalchemy import select, update
 import app.core.dependencies as dependencies
 from app.db import get_engine
 from app.models.dealer_user_table import admin_audit_table, dealer_user_table
-from tests.conftest import remove_dealership
+from tests.conftest import remove_dealership, sign_in_staff
 
 
 @pytest.fixture
@@ -71,7 +71,7 @@ async def test_password_change_still_succeeds_when_atoloans_auth_is_down(client,
 
 @pytest.mark.asyncio
 async def test_admin_reset_and_deactivation_end_sessions(client, logged_in_dealer, ended):
-    await _set(logged_in_dealer["dealer_id"], is_admin=True)
+    sign_in_staff(client)
     created = await client.post("/admin/dealers", json={
         "email": "revoke-target@example.com", "name": "T", "dealership_name": "T Auto"})
     assert created.status_code == 201

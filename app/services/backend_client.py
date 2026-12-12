@@ -27,7 +27,7 @@ class BackendNotFoundError(Exception):
 async def backend_request(method: str, path: str, *, scopes: tuple[str, ...], timeout: float = 15.0, **kwargs) -> dict:
     url = f"{settings.atoloan_backend_base_url.rstrip('/')}{path}"
     try:
-        headers = await service_headers(BACKEND, scopes, for_dealer=True) if scopes else {}
+        headers = await service_headers(BACKEND, scopes, for_person=True) if scopes else {}
         async with httpx.AsyncClient(timeout=timeout) as client:
             response = await client.request(method, url, headers=headers, **kwargs)
     except ServiceAuthError as exc:

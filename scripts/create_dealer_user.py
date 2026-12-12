@@ -6,11 +6,10 @@ Usage:
         --email manager@westsideauto.com \
         --password "correct horse battery staple" \
         --name "Andrew Miller" \
-        --dealership "Westside Auto Group" \
-        [--admin]
+        --dealership "Westside Auto Group"
 
-The first admin is created this way; further dealers are onboarded from
-/admin/dealers in the portal.
+Further dealers are onboarded by Atoloan staff from the admin site (/admin/dealers).
+Staff accounts aren't created here: they live in atoloans-auth (scripts/create_staff.py).
 """
 import argparse
 import asyncio
@@ -22,7 +21,7 @@ from app.models.dealer_user_table import dealer_user_table, dealership_table, ne
 from app.services.auth_service import hash_password
 
 
-async def create_dealer_user(email: str, password: str, name: str, dealership: str, is_admin: bool) -> None:
+async def create_dealer_user(email: str, password: str, name: str, dealership: str) -> None:
     engine = get_engine()
     async with engine.begin() as conn:
         dealer_id = await next_dealer_id(conn)
@@ -36,10 +35,9 @@ async def create_dealer_user(email: str, password: str, name: str, dealership: s
                 password_hash=hash_password(password),
                 name=name,
                 role="owner",
-                is_admin=is_admin,
             )
         )
-    print(f"Created {'admin' if is_admin else 'dealership'} {dealer_id}, owner {user_id} ({email})")
+    print(f"Created dealership {dealer_id}, owner {user_id} ({email})")
 
 
 def main() -> None:
@@ -48,10 +46,9 @@ def main() -> None:
     parser.add_argument("--password", required=True)
     parser.add_argument("--name", required=True)
     parser.add_argument("--dealership", required=True)
-    parser.add_argument("--admin", action="store_true", help="grant access to /admin/dealers")
     args = parser.parse_args()
 
-    asyncio.run(create_dealer_user(args.email, args.password, args.name, args.dealership, args.admin))
+    asyncio.run(create_dealer_user(args.email, args.password, args.name, args.dealership))
 
 
 if __name__ == "__main__":

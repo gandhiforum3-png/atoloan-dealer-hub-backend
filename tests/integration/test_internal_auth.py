@@ -38,7 +38,7 @@ async def test_right_password_returns_the_dealer(client, logged_in_dealer):
     assert resp.status_code == 200
     assert resp.json() == {"user_id": logged_in_dealer["user_id"], "dealer_id": logged_in_dealer["dealer_id"],
                            "email": logged_in_dealer["email"], "name": "Test Dealer", "dealership_name": "Test Auto Group",
-                           "role": "owner", "is_admin": False, "must_change_password": False}
+                           "role": "owner", "must_change_password": False}
 
 
 async def test_each_user_of_a_dealership_signs_in_as_themselves(client, logged_in_dealer):
