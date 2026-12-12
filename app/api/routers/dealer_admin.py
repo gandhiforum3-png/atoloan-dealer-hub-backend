@@ -1,12 +1,13 @@
 """
-Admin-only endpoints for managing dealerships as they're onboarded: each with its
-owner, who manages the dealership's other users (/dealership/users).
+Managing dealerships as they're onboarded, each with its owner, who manages the
+dealership's other users (/dealership/users). Atoloan staff only: since auth plan step
+5c, staff tokens from the admin site.
 """
 from fastapi import APIRouter, Depends, HTTPException, Response
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from app.core.dependencies import get_conn, require_admin, session_revocations
-from app.models.auth import DealerUserOut
+from app.core.dependencies import get_conn, require_staff, session_revocations
+from app.models.staff import StaffPrincipal
 from app.models.dealer_admin import (
     CreateDealerRequest,
     CreatedDealerOut,
@@ -32,7 +33,7 @@ router = APIRouter(prefix="/admin/dealers", tags=["dealer-admin"])
 @router.get("", response_model=list[DealerAdminOut])
 async def get_dealers(
     q: str | None = None,
-    _admin: DealerUserOut = Depends(require_admin),
+    _admin: StaffPrincipal = Depends(require_staff),
     conn: AsyncConnection = Depends(get_conn),
 ) -> list[dict]:
     rows = await list_dealers(conn, q)
@@ -45,7 +46,7 @@ async def get_dealers(
 @router.post("", response_model=CreatedDealerOut, status_code=201)
 async def post_dealer(
     payload: CreateDealerRequest,
-    admin: DealerUserOut = Depends(require_admin),
+    admin: StaffPrincipal = Depends(require_staff),
     conn: AsyncConnection = Depends(get_conn),
 ) -> dict:
     try:
@@ -59,14 +60,9 @@ async def patch_dealer(
     dealer_id: str,
     payload: UpdateDealerRequest,
     revoke: list[str] = Depends(session_revocations),  # first: runs after the commit
-    admin: DealerUserOut = Depends(require_admin),
+    admin: StaffPrincipal = Depends(require_staff),
     conn: AsyncConnection = Depends(get_conn),
 ) -> dict:
-    # Guards against an admin locking everyone (including themselves) out
-    if dealer_id == admin.dealer_id and payload.is_active is False:
-        raise HTTPException(status_code=422, detail="you cannot deactivate your own account")
-    if dealer_id == admin.dealer_id and payload.is_admin is False:
-        raise HTTPException(status_code=422, detail="you cannot remove your own admin access")
     try:
         row = await update_dealer(conn, dealer_id, payload, actor=admin)
     except DuplicateEmailError as exc:
@@ -76,8 +72,6 @@ async def patch_dealer(
     if payload.is_active is False:
         # The dealership is closed: every one of its users signs out
         revoke.extend(await dealership_user_ids(conn, dealer_id))
-    elif payload.is_admin is not None and row["owner_user_id"]:
-        revoke.append(row["owner_user_id"])  # their tokens carry the old roles
     return row
 
 
@@ -85,7 +79,7 @@ async def patch_dealer(
 async def post_reset_password(
     dealer_id: str,
     revoke: list[str] = Depends(session_revocations),  # first: runs after the commit
-    admin: DealerUserOut = Depends(require_admin),
+    admin: StaffPrincipal = Depends(require_staff),
     conn: AsyncConnection = Depends(get_conn),
 ) -> dict:
     """Resets the dealership owner's password (the oldest owner if there are several)."""
@@ -100,7 +94,7 @@ async def post_reset_password(
 @router.post("/{dealer_id}/reset-passkeys", status_code=204)
 async def post_reset_passkeys(
     dealer_id: str,
-    admin: DealerUserOut = Depends(require_admin),
+    admin: StaffPrincipal = Depends(require_staff),
     conn: AsyncConnection = Depends(get_conn),
 ) -> Response:
     """Deletes the dealership owner's passkeys (the oldest owner, as for the password

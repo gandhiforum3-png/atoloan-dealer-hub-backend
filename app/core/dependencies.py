@@ -13,6 +13,7 @@ from app.db import get_engine
 from app.services.auth_client import end_user_sessions
 from app.services.auth_service import active_user
 from app.models.auth import DealerUserOut
+from app.models.staff import StaffPrincipal
 from app.models.dealer_user_table import ROLE_RANK
 
 logger = logging.getLogger(__name__)
@@ -76,7 +77,7 @@ async def get_current_user(
     conn: AsyncConnection = Depends(get_conn),
 ) -> DealerUserOut:
     """Resolve the signed-in user from the gateway's access token. The row is re-read
-    every request, so the database's role, admin flag and active flags count, never the
+    every request, so the database's role and active flags count, never the
     token's. A password change, reset, role change or deactivation also ends the user's
     Hydra sessions (session_revocations), so no new tokens are issued afterwards."""
     user_id, dealer_id = await _dealer_from_gateway(request)
@@ -110,8 +111,27 @@ require_manager = require_role("manager")
 require_owner = require_role("owner")
 
 
-async def require_admin(current_user: DealerUserOut = Depends(get_current_user)) -> DealerUserOut:
-    """Admin rights come from the database row on every request, never the token."""
-    if not current_user.is_admin:
-        raise HTTPException(status_code=403, detail="admin access required")
-    return current_user
+def staff_verifier():
+    return service_tokens.staff_verifier()
+
+
+async def require_staff(request: Request) -> StaffPrincipal:
+    """An Atoloan staff member signed in through the admin site's gateway (auth plan step
+    5c): a token for the admin audience, typ "staff", role "staff". A dealer's token, of
+    any role, is for another audience and gets 401 here, as a staff token does on the
+    dealer routes. 503 if the signing keys are unreachable."""
+    access_token = _gateway_token(request)
+    if not access_token:
+        raise HTTPException(status_code=401, detail="not authenticated")
+    try:
+        principal = await staff_verifier().verify(access_token)
+    except AuthError as exc:
+        logger.info("staff gateway token refused: %s", exc.reason)
+        raise HTTPException(status_code=401, detail="invalid or expired session") from exc
+    except AuthUnavailable as exc:
+        raise HTTPException(status_code=503, detail="sign-in check unavailable") from exc
+    if principal.typ != "staff" or "staff" not in principal.roles or not principal.sub:
+        raise HTTPException(status_code=401, detail="invalid or expired session")
+    # Forwarded on calls made for this staff member (X-Staff-Access-Token), this request only
+    service_tokens.remember_staff_token(access_token)
+    return StaffPrincipal(staff_id=principal.sub, email=principal.email, name=principal.claims.get("name"))

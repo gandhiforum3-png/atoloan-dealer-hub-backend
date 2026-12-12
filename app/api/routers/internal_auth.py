@@ -10,9 +10,9 @@ GET  /internal/auth/users/{user_id}  the user if they and their dealership are a
                                       404 (re-checked at every token issue, so deactivation
                                       shuts sign-in at once)
 
-Both answer {user_id, dealer_id, email, name, dealership_name, role, is_admin,
+Both answer {user_id, dealer_id, email, name, dealership_name, role,
 must_change_password}: atoloans-auth puts sub = user_id, dealer_id, dealer_role and
-roles (dealer, plus admin) in the tokens.
+roles (dealer) in the tokens. Atoloan staff aren't dealer users (step 5c).
 
 Password reset (auth plan step 5b; atoloans-auth sends the emailed code and ends sessions):
 POST /internal/auth/users/lookup           {email} -> {user_id, email, name} for an active

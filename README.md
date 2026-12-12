@@ -54,7 +54,7 @@ Dealership users sign in at atoloans-auth (Hydra) through the gateway, oauth2-pr
 dealership (`DLR-######`). dealer-hub checks it against `AUTH_ISSUER` and reads the user and
 their dealership each time, so the database's role and active flags count, not the token's.
 This service has no sign-in or sign-out routes of its own:
-- `GET /auth/me`: `{user_id, dealer_id, email, name, dealership_name, role, is_admin,
+- `GET /auth/me`: `{user_id, dealer_id, email, name, dealership_name, role,
   must_change_password}`;
 - `POST /auth/change-password`: also ends all of the user's sign-ins;
 - `/internal/auth/*`: atoloans-auth checks a user's password (`POST /internal/auth/dealer-login`)
@@ -88,7 +88,7 @@ both at atoloans-auth, which keeps the passkeys. The users list shows each user'
 (count) and `passkey_deadline` (when a user without one must have set it up), or nulls when
 atoloans-auth can't say; the list still loads. `POST /dealership/users/{user_id}/reset-passkeys`
 (owner) deletes a user's passkeys and ends their sessions; they set one up again at their next
-sign-in. Not for yourself (409: another owner must do it). Admins:
+sign-in. Not for yourself (409: another owner must do it). Atoloan staff:
 `POST /admin/dealers/{dealer_id}/reset-passkeys` (the oldest owner, like the password reset), and
 `owner_passkeys` / `owner_passkey_deadline` in the dealers list. Resets are audit-logged; 503 if
 atoloans-auth didn't do it.
@@ -125,23 +125,39 @@ This starts both the Postgres database and the API container. The API reads conf
 3. Add business logic in `app/services/`.
 4. Add a router in `app/api/routers/<name>.py` and register it in `app/main.py`.
 
-## Admin accounts
+## Admin: Atoloan staff (auth plan step 5c)
 
-Admins are Atoloan staff: dealership users with `is_admin = true` (until step 5c gives
-staff their own sign-in). In the portal they get an **Atoloan Admin** section:
+`/admin/*` is for Atoloan staff, on the admin site (`admin.<domain>`, API on
+`admin-api.<domain>` behind its own gateway). Staff aren't dealer users: their accounts live in
+atoloans-auth (passkey sign-in). The gateway sends their access token: `typ` staff, `sub`
+`STF-######`, audience `atoloans-admin-api` (`AUTH_STAFF_AUDIENCE`), role `staff`. A dealer's
+token, of any role, gets 401 on `/admin/*`, and a staff token gets 401 on the dealer routes.
 
+- `GET /admin/me`: `{staff_id, email, name}` from the token (`name` may be null).
 - **Lender Approvals** (`/admin/lenders`): rate sheets dealers submit for new lenders
-  are `pending` and never offered to customers until an admin approves them. Admins can
+  are `pending` and never offered to customers until staff approve them. Staff can
   approve, reject (pending only — removes the lender), or unpublish an approved lender.
 - **Dealers** (`/admin/dealers`): onboard dealerships with their owner (a one-time password
   is generated; the owner must change it at first sign-in), edit, deactivate/reactivate
-  (deactivating signs every user of the dealership out), reset the owner's password, and
-  grant or remove admin access. Each row shows the owner (the oldest, if several) and the
-  number of users. Admins can't deactivate or demote themselves.
-- **All Applications** (`/admin/applications`): every application across dealers and the
-  customer site, filterable by dealership.
+  (deactivating signs every user of the dealership out), reset the owner's password or
+  passkeys. Each row shows the owner (the oldest, if several) and the number of users.
+- **All Applications** (`/admin/applications`) and **Customers** (`/admin/customers`).
+- **Staff** (`/admin/staff`), passed on to atoloans-auth (scopes `staff:read`, `staff:manage`,
+  with the acting staff id): `GET` the list (`staff_id, email, name, active, created_at,
+  last_login_at, passkeys`); `POST {email, name}` invites someone (atoloans-auth emails a link
+  to register a passkey); `PATCH /{staff_id} {active}`; `POST /{staff_id}/reset` (deletes their
+  passkeys, ends their sessions, emails a new invite). Not on yourself (409). atoloans-auth's
+  404 / 409 / 422 come through as they are; 503 if it can't be reached.
 
-Every admin action is written to the `admin_audit_log` table (actor, action, target).
+Calls these routes make to atoloan-backend forward the staff member's own token in
+`X-Staff-Access-Token` (in place of a dealer's `X-Dealer-Access-Token`).
+
+Every staff action is written to `admin_audit_log` with `actor_staff_id`; rows from before
+step 5c name the admin's dealer user (`actor_dealer_id`, `actor_user_id`).
+
+`dealer_users.is_admin` is no longer read by anything. `python -m scripts.legacy_admins`
+prints those users as CSV (`email,name`) for atoloans-auth's `scripts/create_staff.py --csv`,
+which creates their staff accounts. A later migration drops the column once that has run.
 
 ## Service tokens (auth plan step 4)
 
@@ -163,10 +179,12 @@ call needs:
 | end a dealer's sessions | `atoloans-auth` | `sessions:revoke` | no |
 | passkey status for the users lists | `atoloans-auth` | `passkeys:read` | no |
 | reset a user's passkeys | `atoloans-auth` | `passkeys:reset` | no |
+| staff list / invite, deactivate, reset (step 5c) | `atoloans-auth` | `staff:read` / `staff:manage` | no |
 
 Calls made for a dealer also send the dealer's own access token in `X-Dealer-Access-Token`,
-so the target takes `dealer_id` and roles from a signed token. It is kept for the request only
-and never logged.
+so the target takes `dealer_id` and roles from a signed token; calls made for a staff member on
+`/admin` send theirs in `X-Staff-Access-Token`. It is kept for the request only and never
+logged.
 
 Coming in: `/internal` takes only a service token (no `typ`, `sub` = client id) for
 audience `atoloans-dealer-api`: bank-finder with `banknetwork:read`, atoloans-auth with
@@ -180,9 +198,9 @@ stands and the failure is logged as an error: a deactivated dealer is refused an
 is re-read every request), but a changed password leaves other browsers signed in until
 their sessions expire (up to 12 hours). The dealer's own browser is signed out too.
 
-Create the first admin from the CLI; after that, admins can promote others in the portal:
+Create a dealership and its owner from the CLI (staff usually do it from the admin site):
 
 ```bash
-python -m scripts.create_dealer_user --email you@atoloans.com --password '<12+ chars>' \
-    --name "Your Name" --dealership "Atoloan HQ" --admin
+python -m scripts.create_dealer_user --email owner@dealer.com --password '<12+ chars>' \
+    --name "Their Name" --dealership "Their Motors"
 ```

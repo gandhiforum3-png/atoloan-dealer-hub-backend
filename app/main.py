@@ -13,6 +13,7 @@ from app.core.config import get_settings
 from app.db import create_tables, test_connection
 from app.api.routers.admin import router as admin_router
 from app.api.routers.admin_customers import router as admin_customers_router
+from app.api.routers.admin_staff import router as admin_staff_router
 from app.api.routers.applications import router as applications_router
 from app.api.routers.auth import router as auth_router
 from app.api.routers.billing import router as billing_router
@@ -91,5 +92,6 @@ app.include_router(dealer_admin_router)
 app.include_router(dealership_users_router)
 app.include_router(admin_router)
 app.include_router(admin_customers_router)
+app.include_router(admin_staff_router)
 app.include_router(billing_router)
 app.include_router(zipcode_router)

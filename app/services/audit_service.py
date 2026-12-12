@@ -1,17 +1,19 @@
-from typing import Protocol
+from typing import Any
 
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from app.models.dealer_user_table import admin_audit_table
 
-
-class Actor(Protocol):
-    dealer_id: str
-    user_id: str
+# A dealership user (user_id, dealer_id) or, on /admin since step 5c, a staff member (staff_id)
+Actor = Any
 
 
 def actor_columns(actor: Actor) -> dict:
-    """Who acted: their dealership (actor_dealer_id) and, since step 5a, the user."""
+    """Who acted: a staff member (actor_staff_id), or a dealership user (their user and
+    dealership). Rows from before step 5c name admins by their dealer user."""
+    staff_id = getattr(actor, "staff_id", None)
+    if staff_id:
+        return {"actor_staff_id": staff_id, "actor_dealer_id": None, "actor_user_id": None}
     return {"actor_dealer_id": actor.dealer_id, "actor_user_id": actor.user_id}
 
 

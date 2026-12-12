@@ -39,6 +39,9 @@ class Settings(BaseSettings):
     # Old JWT_* / AUTH_COOKIE_* / AUTH_MODE variables are ignored if still set.
     auth_issuer: str = ""
     auth_audience: str = "atoloans-dealer-api"
+    # Atoloan staff (auth plan step 5c): /admin/* takes only their tokens, issued for the
+    # admin site (typ "staff"), never a dealer's
+    auth_staff_audience: str = "atoloans-admin-api"
     # Service tokens (auth plan step 4, app/core/service_tokens.py): dealer-hub is the
     # Hydra client AUTH_CLIENT_ID with AUTH_CLIENT_SECRET, and calls atoloan-backend,
     # bank-finder and atoloans-auth with 5-minute tokens from Hydra's token endpoint.

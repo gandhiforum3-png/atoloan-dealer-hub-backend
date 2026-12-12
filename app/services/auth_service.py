@@ -11,9 +11,9 @@ from app.core.security import login_throttle
 from app.models.dealer_user_table import dealer_user_table as users, dealership_table as dealerships
 
 # What a signed-in user is described by (never the hash or the active flags)
-USER_FIELDS = ("user_id", "dealer_id", "email", "name", "dealership_name", "role", "is_admin", "must_change_password")
+USER_FIELDS = ("user_id", "dealer_id", "email", "name", "dealership_name", "role", "must_change_password")
 _COLUMNS = (users.c.user_id, users.c.dealer_id, users.c.email, users.c.name, dealerships.c.dealership_name,
-            users.c.role, users.c.is_admin, users.c.must_change_password)
+            users.c.role, users.c.must_change_password)
 _JOIN = users.join(dealerships, users.c.dealer_id == dealerships.c.dealer_id)
 
 

@@ -5,11 +5,12 @@ id — emails never go in URLs. atoloan-backend is faked at the backend_request
 seam; our own tables (dealer_users, admin_audit_log) are real.
 """
 import pytest
-from sqlalchemy import select, update
+from sqlalchemy import select
 
 from app.db import get_engine
-from app.models.dealer_user_table import admin_audit_table, dealer_user_table
+from app.models.dealer_user_table import admin_audit_table
 from app.services.backend_client import BackendNotFoundError, BackendUnavailableError
+from tests.conftest import STAFF_ID, sign_in_staff
 
 JANE = "jane@example.com"
 PROFILE = {"id": 7, "email": JANE, "first_name": "Jane", "last_name": "Doe", "phone_number": None,
@@ -48,21 +49,19 @@ def backend(monkeypatch):
 
 
 @pytest.fixture
-async def admin(client, logged_in_dealer):
+async def admin(client):
+    """A staff member signed in to the admin site (auth plan step 5c)."""
+    sign_in_staff(client)
+    yield {"staff_id": STAFF_ID}
     async with get_engine().begin() as conn:
-        await conn.execute(
-            update(dealer_user_table).where(dealer_user_table.c.dealer_id == logged_in_dealer["dealer_id"]).values(is_admin=True)
-        )
-    yield logged_in_dealer
-    async with get_engine().begin() as conn:
-        await conn.execute(admin_audit_table.delete().where(admin_audit_table.c.actor_dealer_id == logged_in_dealer["dealer_id"]))
+        await conn.execute(admin_audit_table.delete().where(admin_audit_table.c.actor_staff_id == STAFF_ID))
 
 
-async def _audit(dealer_id):
+async def _audit(staff_id):
     async with get_engine().connect() as conn:
         rows = await conn.execute(
             select(admin_audit_table.c.action, admin_audit_table.c.target_type, admin_audit_table.c.target_id, admin_audit_table.c.details)
-            .where(admin_audit_table.c.actor_dealer_id == dealer_id)
+            .where(admin_audit_table.c.actor_staff_id == staff_id)
             .order_by(admin_audit_table.c.id)
         )
         return [dict(r._mapping) for r in rows]
@@ -76,11 +75,12 @@ WRITES = [
 
 
 @pytest.mark.asyncio
-async def test_non_admin_is_refused_everywhere(client, logged_in_dealer, backend):
+async def test_dealers_are_refused_everywhere(client, logged_in_dealer, backend):
+    # A dealer's token is for another audience: 401 on every staff route
     for method, path in [("get", "/admin/customers"), ("get", "/admin/customers/7")]:
-        assert (await client.request(method.upper(), path)).status_code == 403
+        assert (await client.request(method.upper(), path)).status_code == 401
     for method, path, body in WRITES:
-        assert (await client.request(method.upper(), path, json=body)).status_code == 403
+        assert (await client.request(method.upper(), path, json=body)).status_code == 401
     assert backend.calls == []
 
 
@@ -104,7 +104,7 @@ async def test_edit_is_audited_with_before_and_after(client, admin, backend):
     resp = await client.patch("/admin/customers/7", json={"phone_number": "4155550100", "city": None})
     assert resp.status_code == 200 and resp.json()["phone_number"] == "4155550100"
     assert backend.calls[0][3] == {"phone_number": "4155550100"}  # unset/None fields aren't forwarded
-    assert await _audit(admin["dealer_id"]) == [{
+    assert await _audit(admin["staff_id"]) == [{
         "action": "update_customer", "target_type": "customer", "target_id": "7",
         "details": {
             "outcome": "done",
@@ -118,13 +118,13 @@ async def test_edit_is_audited_with_before_and_after(client, admin, backend):
 @pytest.mark.asyncio
 async def test_empty_edit_is_refused_before_audit(client, admin, backend):
     assert (await client.patch("/admin/customers/7", json={"city": None})).status_code == 422
-    assert backend.calls == [] and await _audit(admin["dealer_id"]) == []
+    assert backend.calls == [] and await _audit(admin["staff_id"]) == []
 
 
 @pytest.mark.asyncio
 async def test_edit_that_changes_nothing_is_recorded_as_unchanged(client, admin, backend):
     await client.patch("/admin/customers/7", json={"first_name": "Jane"})
-    (row,) = await _audit(admin["dealer_id"])
+    (row,) = await _audit(admin["staff_id"])
     assert row["details"]["outcome"] == "unchanged" and row["details"]["changed"] == {}
 
 
@@ -145,7 +145,7 @@ async def test_status_change_is_audited_with_from_and_to(client, admin, backend,
     backend.status = current
     resp = await client.post("/admin/customers/7/status", json={"status": status})
     assert resp.status_code == 200
-    (row,) = await _audit(admin["dealer_id"])
+    (row,) = await _audit(admin["staff_id"])
     assert row["action"] == action
     assert row["details"] == {"outcome": outcome, "email": JANE, "requested": {"status": status}, "from": current, "to": status}
 
@@ -153,7 +153,7 @@ async def test_status_change_is_audited_with_from_and_to(client, admin, backend,
 @pytest.mark.asyncio
 async def test_close_is_audited(client, admin, backend):
     assert (await client.post("/admin/customers/7/close")).json()["status"] == "closed"
-    audit = await _audit(admin["dealer_id"])
+    audit = await _audit(admin["staff_id"])
     assert [(row["action"], row["target_id"], row["details"]["email"]) for row in audit] == [("close_customer", "7", JANE)]
 
 
@@ -166,7 +166,7 @@ async def test_failed_or_unknown_outcomes_are_still_audited(client, admin, backe
     backend.fail = BackendUnavailableError("down")
     assert (await client.get("/admin/customers")).status_code == 502  # reads aren't audited
 
-    audit = await _audit(admin["dealer_id"])
+    audit = await _audit(admin["staff_id"])
     assert [(row["action"], row["target_id"], row["details"]["outcome"]) for row in audit] == [
         ("close_customer", "8", "failed"),
         ("disable_customer", "9", "unknown"),

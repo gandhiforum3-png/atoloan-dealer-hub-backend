@@ -79,3 +79,49 @@ def test_user_id_is_one_path_segment(monkeypatch, configured):
     seen = _fake_auth(monkeypatch, 204)
     asyncio.run(auth_client.end_user_sessions("../x?y"))
     assert seen[0][1] == "http://atoloans-auth.auth.svc/internal/users/..%2Fx%3Fy/revoke-sessions"
+
+
+
+# ── Staff (auth plan step 5c) ──────────────────────────────────────────────────────
+
+
+def _staff_answer(monkeypatch, status, body=None):
+    from app.core.config import get_settings
+    from app.services import auth_client as ac
+
+    monkeypatch.setattr(get_settings(), "auth_service_url", "http://auth.test")
+    seen = []
+
+    def handler(request):
+        seen.append((request.method, request.url.path, request.headers.get("authorization"), request.content))
+        return httpx.Response(status, json=body if body is not None else {})
+
+    real = httpx.AsyncClient
+    monkeypatch.setattr(ac.httpx, "AsyncClient", lambda **kw: real(transport=httpx.MockTransport(handler), **kw))
+    return seen
+
+
+def test_staff_calls_use_their_scopes(monkeypatch, token_source):
+    import asyncio
+    import json
+
+    from app.services import auth_client as ac
+
+    seen = _staff_answer(monkeypatch, 201, {"staff_id": "STF-000002"})
+    assert asyncio.run(ac.create_staff("k@a.test", "Kim", actor="STF-000001")) == {"staff_id": "STF-000002"}
+    method, path, auth, body = seen[0]
+    assert (method, path) == ("POST", "/internal/staff")
+    assert json.loads(body) == {"email": "k@a.test", "name": "Kim", "actor": "STF-000001"}
+    assert token_source.asked[-1] == ("atoloans-auth", ("staff:manage",))
+
+
+@pytest.mark.parametrize("status,error", [(409, "StaffServiceError"), (404, "StaffServiceError"), (500, "PasskeysUnavailable"),
+                                          (401, "PasskeysUnavailable")])
+def test_staff_refusals_and_failures(monkeypatch, token_source, status, error):
+    import asyncio
+
+    from app.services import auth_client as ac
+
+    _staff_answer(monkeypatch, status, {"detail": "nope"})
+    with pytest.raises(getattr(ac, error)):
+        asyncio.run(ac.update_staff("STF-000002", False, actor="STF-000001"))

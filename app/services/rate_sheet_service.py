@@ -25,7 +25,7 @@ class RateSheetServiceUnavailableError(Exception):
 async def parse_rate_sheet(filename: str, content: bytes, content_type: str | None) -> dict:
     url = f"{settings.atoloan_backend_base_url.rstrip('/')}/ratesheetuploader"
     try:
-        headers = await service_headers(BACKEND, ("ratesheets:upload",), for_dealer=True)
+        headers = await service_headers(BACKEND, ("ratesheets:upload",), for_person=True)
         async with httpx.AsyncClient(timeout=120.0) as client:
             response = await client.post(
                 url,
@@ -60,7 +60,7 @@ async def save_rate_sheet(rate_sheet: dict) -> dict:
     """
     url = f"{settings.atoloan_backend_base_url.rstrip('/')}/update"
     try:
-        headers = await service_headers(BACKEND, ("ratesheets:upload",), for_dealer=True)
+        headers = await service_headers(BACKEND, ("ratesheets:upload",), for_person=True)
         async with httpx.AsyncClient(timeout=30.0) as client:
             response = await client.post(url, json=rate_sheet, headers=headers)
             response.raise_for_status()
