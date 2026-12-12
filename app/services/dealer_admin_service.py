@@ -18,6 +18,7 @@ from app.models.dealer_admin import CreateDealerRequest, UpdateDealerRequest
 from app.models.dealer_user_table import dealer_user_table as users
 from app.models.dealer_user_table import dealership_table as dealerships
 from app.models.dealer_user_table import next_dealer_id, next_user_id
+from app.services import auth_client
 from app.services.audit_service import Actor, record_admin_action
 from app.services.auth_service import hash_password
 
@@ -140,6 +141,18 @@ async def update_dealer(conn: AsyncConnection, dealer_id: str, payload: UpdateDe
     if changes:
         await _audit(conn, actor, "update_dealer", dealer_id, changes)
     return await _dealer(conn, dealer_id)
+
+
+async def reset_owner_passkeys(conn: AsyncConnection, dealer_id: str, actor: Actor) -> str | None:
+    """Deletes the dealership owner's passkeys (the oldest owner, as for the password reset);
+    their user_id, or None if there is no such dealership or owner. PasskeysUnavailable if
+    atoloans-auth didn't do it (nothing is recorded then)."""
+    current = await _dealer(conn, dealer_id)
+    if current is None or not current["owner_user_id"]:
+        return None
+    await auth_client.reset_passkeys(current["owner_user_id"])
+    await _audit(conn, actor, "reset_passkeys", dealer_id, {"user_id": current["owner_user_id"]})
+    return current["owner_user_id"]
 
 
 async def reset_dealer_password(conn: AsyncConnection, dealer_id: str, actor: Actor) -> tuple[str, str] | None:

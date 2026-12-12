@@ -59,7 +59,12 @@ This service has no sign-in or sign-out routes of its own:
 - `POST /auth/change-password`: also ends all of the user's sign-ins;
 - `/internal/auth/*`: atoloans-auth checks a user's password (`POST /internal/auth/dealer-login`)
   and that a user is still active (`GET /internal/auth/users/{user_id}`), with its service
-  token (scope `dealers:authenticate`). Both answer the `/auth/me` body.
+  token (scope `dealers:authenticate`). Both answer the `/auth/me` body. For password reset by
+  emailed code at atoloans-auth (auth plan step 5b): `POST /internal/auth/users/lookup {email}`
+  (`{user_id, email, name}` for an active user of an active dealership, else 404) and
+  `POST /internal/auth/users/{user_id}/password {new_password}` (204; 422 with a plain-English
+  `detail` when it breaks the password rules: 12+ characters, at most 72 bytes; 404 if
+  inactive). Setting it ends no sessions here: atoloans-auth does that.
 
 ## Dealerships, users and roles
 
@@ -77,6 +82,16 @@ Owners manage their users at `/dealership/users` (list; add with a one-time pass
 user must change; change role; deactivate; reset password). A dealership always keeps an
 active owner (409). A role change, deactivation or reset ends that user's sign-ins.
 Users of other dealerships are 404.
+
+Second factor (auth plan step 5b): every user signs in with their password and then a passkey,
+both at atoloans-auth, which keeps the passkeys. The users list shows each user's `passkeys`
+(count) and `passkey_deadline` (when a user without one must have set it up), or nulls when
+atoloans-auth can't say; the list still loads. `POST /dealership/users/{user_id}/reset-passkeys`
+(owner) deletes a user's passkeys and ends their sessions; they set one up again at their next
+sign-in. Not for yourself (409: another owner must do it). Admins:
+`POST /admin/dealers/{dealer_id}/reset-passkeys` (the oldest owner, like the password reset), and
+`owner_passkeys` / `owner_passkey_deadline` in the dealers list. Resets are audit-logged; 503 if
+atoloans-auth didn't do it.
 
 On first start after step 5a, each old `dealer_users` row (one per dealership) becomes a
 dealership and its owner, in one transaction under an advisory lock; tokens issued
@@ -146,6 +161,8 @@ call needs:
 | soft pull (`/findback`) | `atoloans-bank-finder` | `softpull:run` | yes |
 | credit report link | `atoloans-bank-finder` | `creditreports:read` | yes |
 | end a dealer's sessions | `atoloans-auth` | `sessions:revoke` | no |
+| passkey status for the users lists | `atoloans-auth` | `passkeys:read` | no |
+| reset a user's passkeys | `atoloans-auth` | `passkeys:reset` | no |
 
 Calls made for a dealer also send the dealer's own access token in `X-Dealer-Access-Token`,
 so the target takes `dealer_id` and roles from a signed token. It is kept for the request only

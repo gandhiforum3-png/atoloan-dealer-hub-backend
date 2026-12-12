@@ -16,6 +16,9 @@ class DealerAdminOut(BaseModel):
     last_login_at: datetime | None  # any of its users'
     owner_user_id: str | None = None
     user_count: int = 0
+    # The owner's passkeys, from atoloans-auth (auth plan step 5b); None when it can't say
+    owner_passkeys: int | None = None
+    owner_passkey_deadline: datetime | None = None
 
 
 class CreatedDealerOut(DealerAdminOut):

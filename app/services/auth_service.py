@@ -67,3 +67,14 @@ async def active_user(conn: AsyncConnection, user_id: str) -> dict | None:
         )
     ).mappings().first()
     return dict(row) if row else None
+
+
+async def active_user_by_email(conn: AsyncConnection, email: str) -> dict | None:
+    """USER_FIELDS for the active user of an active dealership with this email (any case)."""
+    row = (
+        await conn.execute(
+            select_user().where(func.lower(users.c.email) == email.lower(), users.c.is_active.is_(True),
+                                dealerships.c.is_active.is_(True))
+        )
+    ).mappings().first()
+    return dict(row) if row else None

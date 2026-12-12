@@ -2,7 +2,7 @@
 Admin-only endpoints for managing dealerships as they're onboarded: each with its
 owner, who manages the dealership's other users (/dealership/users).
 """
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Response
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from app.core.dependencies import get_conn, require_admin, session_revocations
@@ -14,11 +14,14 @@ from app.models.dealer_admin import (
     ResetPasswordOut,
     UpdateDealerRequest,
 )
+from app.services import auth_client
+from app.services.dealership_users_service import with_passkeys
 from app.services.dealer_admin_service import (
     DuplicateEmailError,
     create_dealer,
     list_dealers,
     reset_dealer_password,
+    reset_owner_passkeys,
     dealership_user_ids,
     update_dealer,
 )
@@ -32,7 +35,11 @@ async def get_dealers(
     _admin: DealerUserOut = Depends(require_admin),
     conn: AsyncConnection = Depends(get_conn),
 ) -> list[dict]:
-    return await list_dealers(conn, q)
+    rows = await list_dealers(conn, q)
+    owners = [r["owner_user_id"] for r in rows if r.get("owner_user_id")]
+    status = await auth_client.passkey_status(owners) if owners else {}
+    return with_passkeys(rows, status, key="owner_user_id", count_field="owner_passkeys",
+                         deadline_field="owner_passkey_deadline")
 
 
 @router.post("", response_model=CreatedDealerOut, status_code=201)
@@ -88,3 +95,20 @@ async def post_reset_password(
     user_id, temporary_password = reset
     revoke.append(user_id)
     return {"temporary_password": temporary_password}
+
+
+@router.post("/{dealer_id}/reset-passkeys", status_code=204)
+async def post_reset_passkeys(
+    dealer_id: str,
+    admin: DealerUserOut = Depends(require_admin),
+    conn: AsyncConnection = Depends(get_conn),
+) -> Response:
+    """Deletes the dealership owner's passkeys (the oldest owner, as for the password
+    reset); atoloans-auth ends their sessions and they set one up at their next sign-in."""
+    try:
+        user_id = await reset_owner_passkeys(conn, dealer_id, actor=admin)
+    except auth_client.PasskeysUnavailable as exc:
+        raise HTTPException(status_code=503, detail="passkey reset unavailable, try again shortly") from exc
+    if user_id is None:
+        raise HTTPException(status_code=404, detail="dealer not found")
+    return Response(status_code=204)

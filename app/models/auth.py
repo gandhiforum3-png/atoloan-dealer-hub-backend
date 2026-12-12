@@ -11,9 +11,22 @@ def _bcrypt_sized(value: str) -> str:
     return value
 
 
+PASSWORD_MIN_CHARS = 12
+
+
+def password_problem(value: str) -> str | None:
+    """The rule a new password breaks, in plain English, or None. The same rules as
+    ChangePasswordRequest.new_password (at least 12 characters, at most 72 bytes)."""
+    if len(value) < PASSWORD_MIN_CHARS:
+        return f"password must be at least {PASSWORD_MIN_CHARS} characters"
+    if len(value.encode("utf-8")) > BCRYPT_MAX_BYTES:
+        return f"password must be at most {BCRYPT_MAX_BYTES} bytes"
+    return None
+
+
 class ChangePasswordRequest(BaseModel):
     current_password: str
-    new_password: str = Field(min_length=12)
+    new_password: str = Field(min_length=PASSWORD_MIN_CHARS)
 
     _size = field_validator("current_password", "new_password")(_bcrypt_sized)
 

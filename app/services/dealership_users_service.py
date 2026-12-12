@@ -10,6 +10,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from app.models.dealer_user_table import dealer_user_table as users, next_user_id
+from app.services import auth_client
 from app.services.audit_service import Actor, record_admin_action
 from app.services.auth_service import hash_password
 from app.services.dealer_admin_service import temporary_password
@@ -33,6 +34,28 @@ async def _audit(conn: AsyncConnection, actor: Actor, action: str, user_id: str,
 async def list_users(conn: AsyncConnection, dealer_id: str) -> list[dict]:
     rows = await conn.execute(select(*_FIELDS).where(users.c.dealer_id == dealer_id).order_by(users.c.created_at, users.c.user_id))
     return [dict(r) for r in rows.mappings().all()]
+
+
+def with_passkeys(rows: list[dict], status: dict[str, dict] | None, *, key: str = "user_id",
+                  count_field: str = "passkeys", deadline_field: str = "passkey_deadline") -> list[dict]:
+    """Each row plus its passkey count and setup deadline from atoloans-auth; both None
+    when atoloans-auth couldn't say (status None) or doesn't know the user."""
+    for row in rows:
+        entry = (status or {}).get(row.get(key)) or {}
+        count = entry.get("passkeys")
+        row[count_field] = count if isinstance(count, int) else None
+        row[deadline_field] = entry.get("enroll_deadline") if row[count_field] is not None else None
+    return rows
+
+
+async def reset_user_passkeys(conn: AsyncConnection, dealer_id: str, user_id: str, actor: Actor) -> bool:
+    """False if the user isn't in this dealership. PasskeysUnavailable if atoloans-auth
+    didn't do it (nothing is recorded then)."""
+    if await get_user(conn, dealer_id, user_id) is None:
+        return False
+    await auth_client.reset_passkeys(user_id)
+    await _audit(conn, actor, "reset_passkeys", user_id)
+    return True
 
 
 async def get_user(conn: AsyncConnection, dealer_id: str, user_id: str) -> dict | None:

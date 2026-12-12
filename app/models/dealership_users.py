@@ -14,6 +14,9 @@ class DealershipUserOut(BaseModel):
     active: bool
     must_change_password: bool
     last_login_at: datetime | None
+    # From atoloans-auth (auth plan step 5b); None when it can't say right now
+    passkeys: int | None = None
+    passkey_deadline: datetime | None = None
 
 
 class CreatedDealershipUserOut(DealershipUserOut):
