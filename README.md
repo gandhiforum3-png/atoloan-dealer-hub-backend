@@ -204,3 +204,11 @@ Create a dealership and its owner from the CLI (staff usually do it from the adm
 python -m scripts.create_dealer_user --email owner@dealer.com --password '<12+ chars>' \
     --name "Their Name" --dealership "Their Motors"
 ```
+
+## Demo data (UAT)
+
+`python -m scripts.seed_demo --env uat --email-base you@gmail.com` creates two demo dealerships
+for checking roles: Demo Motors A (owner, manager, staff) and Demo Motors B (owner). Emails are
+plus-addresses on the base (`you+owner-a@gmail.com`, ...), so every passkey setup code and
+reset link lands in one inbox. New users' passwords are printed once. It refuses `--env prod`
+(or APP_ENV=prod) and creates nothing on a second run.
